@@ -92,7 +92,16 @@ git tag v0.1.0
 
 `publish.sh` refuses to run if the tagged tree contains private keys, provider
 tokens, or forbidden files (`.env`, `*.pem`, `*.key`). GitHub only ever sees
-the exact tagged tree — dev history never crosses the wire.
+the exact tagged tree — dev history never crosses the wire. The gate also
+runs standalone against any ref (`./publish.sh --gate HEAD`) — that's the
+entry point CI and the local pre-push hook invoke.
+
+**Checks.** `git config core.hooksPath .githooks` enables a local pre-push
+gate: every `git push` runs the unit tests + the scanner against HEAD first,
+so nothing bad reaches `main` even on days when no runner is online. A `CI`
+workflow (`.gitea/workflows/ci.yml`) does the same on a runner — unit tests,
+wheel build + install-into-clean-venv smoke, gate — on pushes, PRs, and
+publish tags.
 
 Inbound: issues and PRs are welcome here (see `CONTRIBUTING.md`). PRs are
 pulled down, reviewed with the test suite, and shipped as tags — PRs are
