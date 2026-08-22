@@ -39,7 +39,7 @@ opencode-deck --port 9000 --db /path/to/opencode.db
 Or straight from the repo:
 
 ```bash
-pipx install "opencode-deck @ git+https://git.orcafam.com/derek/opencode-deck.git"
+pipx install "opencode-deck @ git+https://github.com/dereklarmstrong/opencode-deck.git"
 ```
 
 ## What it shows
@@ -79,3 +79,17 @@ survives the fun phase:
 sudo cp systemd/opencode-dashboard.service /etc/systemd/system/
 sudo systemctl enable --now opencode-dashboard
 ```
+
+## Publishing (maintainers)
+
+Development happens on the private Forgejo mirror; this GitHub repo is a
+publish-only snapshot. To ship a release:
+
+```bash
+git tag v0.1.0
+./publish.sh v0.1.0    # gate: secret-scan the tagged tree, then mirror it to GitHub main
+```
+
+`publish.sh` refuses to run if the tagged tree contains private keys, provider
+tokens, or forbidden files (`.env`, `*.pem`, `*.key`). GitHub only ever sees
+the exact tagged tree — dev history never crosses the wire.
