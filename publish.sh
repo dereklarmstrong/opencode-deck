@@ -91,9 +91,9 @@ mkdir -p "$SNAP"
 git archive "$TAG" | tar -xf - -C "$SNAP"
 git -C "$SNAP" init -q -b main
 git -C "$SNAP" config user.name  "opencode-deck publish"
-git -C "$SNAP" config user.email "publish@orcafam.local"
+git -C "$SNAP" config user.email "publish@opencode-deck"
 git -C "$SNAP" add -A
-git -C "$SNAP" commit -qm "$TAG — published from $SHA (git.orcafam.com/derek/opencode-deck)"
+git -C "$SNAP" commit -qm "$TAG — published from $SHA"
 
 [ -f "$KEY" ] || { echo "missing deploy key: $KEY" >&2; exit 2; }
 chmod 600 "$KEY"
