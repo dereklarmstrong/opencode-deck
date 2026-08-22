@@ -97,8 +97,10 @@ git -C "$SNAP" commit -qm "$TAG — published from $SHA"
 
 [ -f "$KEY" ] || { echo "missing deploy key: $KEY" >&2; exit 2; }
 chmod 600 "$KEY"
-ssh-keyscan github.com > "$WORK/known_hosts" 2>/dev/null
-export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$WORK/known_hosts"
+# never prompt in a non-interactive context: file may be empty (egress blip);
+# accept-new takes no prompt, ConnectTimeout bounds the rest.
+timeout 15 ssh-keyscan github.com > "$WORK/known_hosts" 2>/dev/null || true
+export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$WORK/known_hosts -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
 git -C "$SNAP" push -f "$GH_DEST" main
 
 echo "✓ published $TAG → GitHub main (snapshot of $SHA)"
