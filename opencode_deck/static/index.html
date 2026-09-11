@@ -48,6 +48,9 @@
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   th { text-align: left; color: var(--dim); font-weight: 400; text-transform: uppercase;
        font-size: 10.5px; letter-spacing: .08em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--fg); }
+  th .sind { color: var(--accent); font-size: 9px; margin-left: 3px; }
   td { padding: 6px 8px; border-bottom: 1px solid rgba(31,41,55,.6); white-space: nowrap; }
   td.num, th.num { text-align: right; }
   tr:hover td { background: rgba(126,231,135,.04); }
@@ -215,6 +218,98 @@ function mkChart(id, cfg) {
   charts.add(c);
 }
 
+// --- sortable tables ---
+// sortState is keyed by table container id: { key, type, dir }. Module-scope, so it
+// survives load()'s full re-render on the 120 s auto-refresh and the manual refresh;
+// drawTable re-applies it to every fresh payload.
+const sortState = {};
+let lastData = null;
+
+const TABLE_DEFS = {
+  "t-models": {
+    rows: d => d.models,
+    columns: [
+      { key: "label", label: "endpoint", type: "str", render: m => esc(m.label) },
+      { key: "sessions", label: "sessions", type: "num", num: true, render: m => m.sessions },
+      { key: "turns", label: "turns", type: "num", num: true, render: m => m.turns },
+      { key: "tokens", label: "tokens", type: "num", num: true, render: m => fmtK(m.tokens) },
+      { key: "errors", label: "errors", type: "num", num: true, render: m => m.errors },
+      { key: "error_rate", label: "err%", type: "num", num: true, render: m => (100 * m.error_rate).toFixed(0) + "%" },
+      { key: "tps_median", label: "tok/s (n)", type: "num", num: true, render: m => `${m.tps_median ?? "—"} <span class="dim">(${m.tps_samples})</span>` },
+    ],
+  },
+  "t-tools": {
+    rows: d => d.tools,
+    columns: [
+      { key: "tool", label: "tool", type: "str", render: t => esc(t.tool) + (t.errors ? ` <span class="badge err">${t.errors} err</span>` : "") },
+      { key: "calls", label: "calls", type: "num", num: true, render: t => t.calls },
+      { key: "errors", label: "errors", type: "num", num: true, render: t => t.errors },
+      { key: "error_rate", label: "err%", type: "num", num: true, render: t => (100 * t.error_rate).toFixed(0) + "%" },
+      { key: "p50_s", label: "p50 (s)", type: "num", num: true, render: t => t.p50_s ?? "—" },
+      { key: "p95_s", label: "p95 (s)", type: "num", num: true, render: t => t.p95_s ?? "—" },
+      { key: "wall_s", label: "wall", type: "num", num: true, render: t => fmtDur(t.wall_s) },
+    ],
+  },
+  "t-sessions": {
+    rows: d => d.top_sessions,
+    columns: [
+      { key: "title", label: "title", type: "str",
+        td: s => `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.title)}">${esc(s.title)}${s.subagent ? ' <span class="dim">sub</span>' : ""}</td>` },
+      { key: "agent", label: "agent", type: "str", render: s => esc(s.agent) },
+      { key: "model", label: "model", type: "str", cls: "dim", render: s => esc(s.model) },
+      { key: "dir", label: "dir", type: "str", cls: "dim", render: s => esc(s.dir || "") },
+      { key: "tokens", label: "tokens", type: "num", num: true, render: s => fmtK(s.tokens) },
+      { key: "turns", label: "turns", type: "num", num: true, render: s => s.turns },
+      { key: "errors", label: "err", type: "num", num: true, render: s => s.errors },
+      { key: "duration_s", label: "dur", type: "num", num: true, render: s => fmtDur(s.duration_s) },
+    ],
+  },
+};
+
+function sortRows(rows, key, type, dir) {
+  const m = dir === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const av = a[key], bv = b[key];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1; // nulls always last, regardless of direction
+    if (bv == null) return -1;
+    const c = type === "str" ? String(av).localeCompare(String(bv)) : av - bv;
+    return c * m;
+  });
+}
+
+function renderTable(el, columns, rows) {
+  const st = sortState[el.id];
+  const sorted = st ? sortRows(rows, st.key, st.type, st.dir) : rows;
+  const head = columns.map(c => {
+    const active = st && st.key === c.key;
+    const ind = active ? `<span class="sind">${st.dir === "asc" ? "▴" : "▾"}</span>` : "";
+    return `<th class="sortable${c.num ? " num" : ""}" data-key="${c.key}" data-type="${c.type}">${c.label}${ind}</th>`;
+  }).join("");
+  const body = sorted.map(r => `<tr>` + columns.map(c =>
+    c.td ? c.td(r) : `<td${c.num ? ' class="num"' : c.cls ? ` class="${c.cls}"` : ""}>${c.render(r)}</td>`
+  ).join("") + `</tr>`).join("");
+  el.innerHTML = `<table><tr>${head}</tr>${body}</table>`;
+}
+
+function drawTable(id) {
+  const def = TABLE_DEFS[id];
+  renderTable(document.getElementById(id), def.columns, def.rows(lastData));
+}
+
+for (const id in TABLE_DEFS) {
+  document.getElementById(id).addEventListener("click", e => {
+    const th = e.target.closest("th.sortable");
+    if (!th) return;
+    const key = th.dataset.key, type = th.dataset.type;
+    const st = sortState[id] || (sortState[id] = {});
+    st.type = type;
+    if (st.key === key) st.dir = st.dir === "asc" ? "desc" : "asc";
+    else { st.key = key; st.dir = type === "str" ? "asc" : "desc"; }
+    drawTable(id);
+  });
+}
+
 function renderKpis(d) {
   const week = d.daily.slice(-7).reduce((a, r) => a + (r.turns || 0), 0);
   const cards = [
@@ -330,8 +425,7 @@ function renderAgents(d) {
     data: { labels: tps.map(m => m.label), datasets: [{ label: "tok/s median", data: tps.map(m => m.tps_median), backgroundColor: "rgba(126,231,135,.55)" }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
   });
-  $("#t-models").innerHTML = `<table><tr><th>endpoint</th><th class="num">sessions</th><th class="num">turns</th><th class="num">tokens</th><th class="num">errors</th><th class="num">err%</th><th class="num">tok/s (n)</th></tr>` +
-    d.models.map(m => `<tr><td>${esc(m.label)}</td><td class="num">${m.sessions}</td><td class="num">${m.turns}</td><td class="num">${fmtK(m.tokens)}</td><td class="num">${m.errors}</td><td class="num">${(100 * m.error_rate).toFixed(0)}%</td><td class="num">${m.tps_median ?? "—"} <span class="dim">(${m.tps_samples})</span></td></tr>`).join("") + "</table>";
+  drawTable("t-models");
 }
 
 function renderTools(d) {
@@ -348,8 +442,7 @@ function renderTools(d) {
     data: { labels: lat.map(t => t.tool), datasets: [{ label: "p95 (s)", data: lat.map(t => t.p95_s), backgroundColor: "rgba(242,204,96,.55)" }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
   });
-  $("#t-tools").innerHTML = `<table><tr><th>tool</th><th class="num">calls</th><th class="num">errors</th><th class="num">err%</th><th class="num">p50 (s)</th><th class="num">p95 (s)</th><th class="num">wall</th></tr>` +
-    d.tools.map(t => `<tr><td>${esc(t.tool)}${t.errors ? ` <span class="badge err">${t.errors} err</span>` : ""}</td><td class="num">${t.calls}</td><td class="num">${t.errors}</td><td class="num">${(100 * t.error_rate).toFixed(0)}%</td><td class="num">${t.p50_s ?? "—"}</td><td class="num">${t.p95_s ?? "—"}</td><td class="num">${fmtDur(t.wall_s)}</td></tr>`).join("") + "</table>";
+  drawTable("t-tools");
 }
 
 function renderContext(d) {
@@ -377,8 +470,7 @@ function renderContext(d) {
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { label: c => fmtK(c.parsed.x) + " tokens" } } }, scales: { x: { ticks: { callback: v => fmtK(v) } } } },
   });
-  $("#t-sessions").innerHTML = `<table><tr><th>title</th><th>agent</th><th>model</th><th>dir</th><th class="num">tokens</th><th class="num">turns</th><th class="num">err</th><th class="num">dur</th></tr>` +
-    d.top_sessions.map(s => `<tr><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.title)}">${esc(s.title)}${s.subagent ? ' <span class="dim">sub</span>' : ""}</td><td>${esc(s.agent)}</td><td class="dim">${esc(s.model)}</td><td class="dim">${esc(s.dir || "")}</td><td class="num">${fmtK(s.tokens)}</td><td class="num">${s.turns}</td><td class="num">${s.errors}</td><td class="num">${fmtDur(s.duration_s)}</td></tr>`).join("") + "</table>";
+  drawTable("t-sessions");
 }
 
 async function load() {
@@ -387,6 +479,7 @@ async function load() {
     const r = await fetch("/api/all");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
+    lastData = d;
     renderKpis(d);
     renderInsights(d);
     renderTokens(d);
