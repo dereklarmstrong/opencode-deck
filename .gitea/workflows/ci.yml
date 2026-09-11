@@ -5,6 +5,7 @@ on:
     branches: [ main, "pr-*", "gh-pr/*" ]
     tags: [ "v*" ]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
