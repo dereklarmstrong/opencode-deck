@@ -43,4 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Secret / forbidden-file gate (fail-closed)
-        run: bash publish.sh --gate "${GITEA_REF}"
+        # HEAD, not $GITEA_REF: checkout leaves a detached shallow repo where
+        # neither refs/heads/* nor (on dispatch) GITEA_REF resolves. Same ref
+        # the local pre-push hook gates on.
+        run: bash publish.sh --gate HEAD
