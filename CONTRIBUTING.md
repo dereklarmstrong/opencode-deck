@@ -10,6 +10,22 @@ part of the design, so:
   writes to, or assumes write access on, your opencode data.
 - The frontend is one `index.html` with inline JS + vendored Chart.js. Keep it that way.
 
+## Issues
+
+Feature requests and bugs land here as issues — open one before a PR for
+anything beyond a clearly-scoped slice. Label on triage: one type label
+(`bug` / `enhancement`) plus a scope label when the work clearly lives on
+one side.
+
+| Label | Meaning |
+|---|---|
+| `bug` | something's broken |
+| `enhancement` | new feature or improvement |
+| `frontend` | `index.html` — UI, charts, tables, theming |
+| `backend` | `server.py` — API, scan, tests |
+| `docs` | README / CONTRIBUTING / PLAN (no scope label needed) |
+| `wontfix` | declined request — see "Not planned" below |
+
 ## Pull requests
 
 - Open PRs against `main`. **Don't push directly** — `main` here is a
