@@ -6,15 +6,76 @@
 <title>opencode deck</title>
 <script src="/chart.umd.min.js"></script>
 <style>
+  /* ---- themes: 24 vars each. 11 UI + 12 chart slots (--c0..--c11) + --heat-alpha-min ----
+     --c0..--c4 are a logical copy of accent/accent2/purple/warn/err per theme.
+     :root below is the no-attribute fallback (pre-JS first paint); dark block mirrors it. */
   :root {
-    --bg: #0b0f14; --panel: #11161d; --panel2: #161d26; --line: #1f2937;
+    --bg: #0b0f14; --panel: #11161d; --panel2: #161d26; --line: #5a6880;
     --fg: #d7e0ea; --dim: #8b98a5; --accent: #7ee787; --accent2: #79c0ff;
     --warn: #f2cc60; --err: #ff7b72; --purple: #d2a8ff;
+    --c0: #7ee787; --c1: #79c0ff; --c2: #d2a8ff; --c3: #f2cc60; --c4: #ff7b72;
+    --c5: #56d364; --c6: #a5d6ff; --c7: #f0bf86; --c8: #e3b341; --c9: #ff8bab;
+    --c10: #8bd4b5; --c11: #b392f0;
+    --heat-alpha-min: 0.5;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b0f14; --panel: #11161d; --panel2: #161d26; --line: #5a6880;
+    --fg: #d7e0ea; --dim: #8b98a5; --accent: #7ee787; --accent2: #79c0ff;
+    --warn: #f2cc60; --err: #ff7b72; --purple: #d2a8ff;
+    --c0: #7ee787; --c1: #79c0ff; --c2: #d2a8ff; --c3: #f2cc60; --c4: #ff7b72;
+    --c5: #56d364; --c6: #a5d6ff; --c7: #f0bf86; --c8: #e3b341; --c9: #ff8bab;
+    --c10: #8bd4b5; --c11: #b392f0;
+    --heat-alpha-min: 0.5; /* raised from 0.12: 3:1 non-text gate on faintest heat cell (sRGB compositing) */
+  }
+  :root[data-theme="light"] {
+    --bg: #f6f8fa; --panel: #ffffff; --panel2: #f6f8fa; --line: #8593a6;
+    --fg: #1f2328; --dim: #57606a; --accent: #1a7f37; --accent2: #0969da;
+    --warn: #9a6700; --err: #cf222e; --purple: #8250df;
+    --c0: #1a7f37; --c1: #0969da; --c2: #8250df; --c3: #9a6700; --c4: #cf222e;
+    --c5: #218838; --c6: #0550ae; --c7: #6639ba; --c8: #7d4e00; --c9: #cb356d;
+    --c10: #57606a; --c11: #8250df;
+    --heat-alpha-min: 0.85; /* over a light panel the floor must be near-solid to hold 3:1 */
+  }
+  :root[data-theme="nord"] {
+    --bg: #2e3440; --panel: #3b4252; --panel2: #434c5e; --line: #8593ab;
+    --fg: #eceff4; --dim: #bac4d4; --accent: #93c9da; --accent2: #aec598;
+    --warn: #ebcb8b; --err: #f2adb5; --purple: #d9b6d4;
+    --c0: #93c9da; --c1: #aec598; --c2: #d9b6d4; --c3: #ebcb8b; --c4: #f2adb5;
+    --c5: #9cc7c5; --c6: #a5c3de; --c7: #d8dee9; --c8: #ebcb8b; --c9: #d9b6d4;
+    --c10: #93c9da; --c11: #aec598;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="dracula"] {
+    --bg: #282a36; --panel: #2c2f3e; --panel2: #44475a; --line: #6e7faa;
+    --fg: #f8f8f2; --dim: #b1bad8; --accent: #d4b2fc; --accent2: #8be9fd;
+    --warn: #f1fa8c; --err: #ffa2a2; --purple: #ff9cda;
+    --c0: #d4b2fc; --c1: #8be9fd; --c2: #ff9cda; --c3: #f1fa8c; --c4: #ffa2a2;
+    --c5: #50fa7b; --c6: #8a99d8; --c7: #bd93f9; --c8: #ff79c6; --c9: #f1fa8c;
+    --c10: #8be9fd; --c11: #ffa2a2;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="everforest"] {
+    --bg: #2d3540; --panel: #323c47; --panel2: #414b56; --line: #7c8b9d;
+    --fg: #d3d7cf; --dim: #b7c4bd; --accent: #adcb86; --accent2: #93cbd3;
+    --warn: #e5c07b; --err: #f0a8ab; --purple: #e0b0e2;
+    --c0: #adcb86; --c1: #93cbd3; --c2: #e0b0e2; --c3: #e5c07b; --c4: #f0a8ab;
+    --c5: #9ed681; --c6: #7dcbba; --c7: #d699d6; --c8: #e5c07b; --c9: #74b7c4;
+    --c10: #e0b0e2; --c11: #f0a8ab;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="everforest-light"] {
+    --bg: #f1f3f2; --panel: #ffffff; --panel2: #e9ece7; --line: #7e8a84;
+    --fg: #323232; --dim: #5b6e66; --accent: #28742b; --accent2: #1f6fa8;
+    --warn: #8a6100; --err: #c62828; --purple: #6a3fb5;
+    --c0: #28742b; --c1: #1f6fa8; --c2: #6a3fb5; --c3: #8a6100; --c4: #c62828;
+    --c5: #388e3c; --c6: #1565c0; --c7: #8e44ad; --c8: #b26a00; --c9: #ad1457;
+    --c10: #00695c; --c11: #512da8;
+    --heat-alpha-min: 0.85;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 14px/1.45 ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace; }
-  header { position: sticky; top: 0; z-index: 10; background: rgba(11,15,20,.92);
+  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent);
            backdrop-filter: blur(6px); border-bottom: 1px solid var(--line);
            display: flex; align-items: center; gap: 14px; padding: 10px 20px; }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .06em; }
@@ -51,9 +112,12 @@
   th.sortable { cursor: pointer; }
   th.sortable:hover { color: var(--fg); }
   th .sind { color: var(--accent); font-size: 9px; margin-left: 3px; }
-  td { padding: 6px 8px; border-bottom: 1px solid rgba(31,41,55,.6); white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
   td.num, th.num { text-align: right; }
-  tr:hover td { background: rgba(126,231,135,.04); }
+  tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  select { background: var(--panel2); color: var(--accent); border: 1px solid var(--line);
+           border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
+  select:hover { border-color: var(--accent); }
   .badge { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 11px; border: 1px solid var(--line); }
   .badge.err { border-color: var(--err); color: var(--err); }
   .badge.ok { border-color: var(--accent); color: var(--accent); }
@@ -74,6 +138,14 @@
   <h1>opencode<span class="b">::</span>deck</h1>
   <div class="meta" id="meta">loading…</div>
   <div class="spacer"></div>
+  <select id="theme" title="theme">
+    <option value="dark">dark</option>
+    <option value="light">light</option>
+    <option value="nord">nord</option>
+    <option value="dracula">dracula</option>
+    <option value="everforest">everforest</option>
+    <option value="everforest-light">everforest light</option>
+  </select>
   <button id="refresh">↻ rescan</button>
 </header>
 <main>
@@ -205,11 +277,32 @@ const fmtK = n => n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed
 const fmtDur = s => s == null ? "—" : s >= 3600 ? (s/3600).toFixed(1)+"h" : s >= 60 ? Math.round(s/60)+"m" : Math.round(s)+"s";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const PALETTE = ["#7ee787","#79c0ff","#d2a8ff","#f2cc60","#ff7b72","#56d364","#a5d6ff","#f0bf86","#e3b341","#ff8bab","#8bd4b5","#b392f0"];
-Chart.defaults.color = "#8b98a5";
+/* theme state: reads the 24 per-theme CSS vars so JS stays free of color literals */
+let PALETTE = [];
+let T = {};
+function hexToRgb(h) {
+  h = h.replace("#", "");
+  if (h.length === 3) h = h.split("").map(x => x + x).join("");
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function theme() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = n => cs.getPropertyValue(n).trim();
+  T = {
+    bg: v("--bg"), panel: v("--panel"), panel2: v("--panel2"), line: v("--line"),
+    fg: v("--fg"), dim: v("--dim"), accent: v("--accent"), accent2: v("--accent2"),
+    warn: v("--warn"), err: v("--err"), purple: v("--purple"),
+    c: Array.from({ length: 12 }, (_, i) => hexToRgb(v("--c" + i))),
+    heatMin: parseFloat(v("--heat-alpha-min")) || 0.12,
+  };
+  PALETTE = T.c.map(([r, g, b]) => "rgb(" + r + "," + g + "," + b + ")");
+  Chart.defaults.color = T.dim;
+  Chart.defaults.borderColor = T.line;
+}
+const fill = (i, a) => "rgba(" + T.c[i][0] + "," + T.c[i][1] + "," + T.c[i][2] + "," + a + ")";
 Chart.defaults.font.family = 'ui-monospace, "JetBrains Mono", Consolas, monospace';
 Chart.defaults.font.size = 11;
-Chart.defaults.borderColor = "#1f2937";
 const charts = new Set();
 function mkChart(id, cfg) {
   const el = document.getElementById(id);
@@ -335,10 +428,10 @@ function renderTokens(d) {
   mkChart("c-tokens", {
     type: "line",
     data: { labels, datasets: [
-      { label: "input", data: d.daily.map(r => r.in), backgroundColor: "rgba(126,231,135,.25)", borderColor: "#7ee787", fill: true, tension: .25, pointRadius: 0 },
-      { label: "output", data: d.daily.map(r => r.out), backgroundColor: "rgba(121,192,255,.3)", borderColor: "#79c0ff", fill: true, tension: .25, pointRadius: 0 },
-      { label: "reasoning", data: d.daily.map(r => r.reason), backgroundColor: "rgba(210,168,255,.3)", borderColor: "#d2a8ff", fill: true, tension: .25, pointRadius: 0 },
-      { label: "cache-read", data: d.daily.map(r => r.cache), backgroundColor: "rgba(242,204,96,.25)", borderColor: "#f2cc60", fill: true, tension: .25, pointRadius: 0 },
+      { label: "input", data: d.daily.map(r => r.in), backgroundColor: fill(0, .25), borderColor: T.accent, fill: true, tension: .25, pointRadius: 0 },
+      { label: "output", data: d.daily.map(r => r.out), backgroundColor: fill(1, .3), borderColor: T.accent2, fill: true, tension: .25, pointRadius: 0 },
+      { label: "reasoning", data: d.daily.map(r => r.reason), backgroundColor: fill(2, .3), borderColor: T.purple, fill: true, tension: .25, pointRadius: 0 },
+      { label: "cache-read", data: d.daily.map(r => r.cache), backgroundColor: fill(3, .25), borderColor: T.warn, fill: true, tension: .25, pointRadius: 0 },
     ]},
     options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" },
       tooltip: { callbacks: { label: c => c.dataset.label + ": " + fmtK(c.parsed.y) } } },
@@ -347,8 +440,8 @@ function renderTokens(d) {
   mkChart("c-daily", {
     type: "bar",
     data: { labels, datasets: [
-      { label: "turns", data: d.daily.map(r => r.turns), backgroundColor: "rgba(126,231,135,.6)" },
-      { label: "sessions", data: d.daily.map(r => r.sessions), backgroundColor: "rgba(121,192,255,.6)" },
+      { label: "turns", data: d.daily.map(r => r.turns), backgroundColor: fill(0, .6) },
+      { label: "sessions", data: d.daily.map(r => r.sessions), backgroundColor: fill(1, .6) },
     ]},
     options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } },
       scales: { x: { stacked: true, ticks: { maxTicksLimit: 15 } }, y: { stacked: true } } },
@@ -358,7 +451,7 @@ function renderTokens(d) {
 function heatColor(v, max) {
   if (!v) return "var(--panel2)";
   const t = Math.sqrt(v / (max || 1));
-  return `rgba(126,231,135,${(0.12 + 0.88 * t).toFixed(2)})`;
+  return fill(0, +(T.heatMin + (1 - T.heatMin) * t).toFixed(2));
 }
 
 function renderHourly(d) {
@@ -409,20 +502,20 @@ function renderCalendar(d) {
 function renderAgents(d) {
   mkChart("c-agents", {
     type: "doughnut",
-    data: { labels: d.agents.map(a => a.agent), datasets: [{ data: d.agents.map(a => a.sessions), backgroundColor: PALETTE, borderWidth: 1, borderColor: "#0b0f14" }] },
+    data: { labels: d.agents.map(a => a.agent), datasets: [{ data: d.agents.map(a => a.sessions), backgroundColor: PALETTE, borderWidth: 1, borderColor: T.bg }] },
     options: { maintainAspectRatio: false, plugins: { legend: { position: "right" } } },
   });
   const ms = d.models.slice(0, 10).reverse();
   mkChart("c-models", {
     type: "bar",
-    data: { labels: ms.map(m => m.label), datasets: [{ label: "tokens", data: ms.map(m => m.tokens), backgroundColor: "rgba(121,192,255,.55)" }] },
+    data: { labels: ms.map(m => m.label), datasets: [{ label: "tokens", data: ms.map(m => m.tokens), backgroundColor: fill(1, .55) }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { label: c => fmtK(c.parsed.x) + " tokens" } } }, scales: { x: { ticks: { callback: v => fmtK(v) } } } },
   });
   const tps = d.models.filter(m => m.tps_samples >= 5).sort((a, b) => b.tps_median - a.tps_median).slice(0, 10).reverse();
   mkChart("c-tps", {
     type: "bar",
-    data: { labels: tps.map(m => m.label), datasets: [{ label: "tok/s median", data: tps.map(m => m.tps_median), backgroundColor: "rgba(126,231,135,.55)" }] },
+    data: { labels: tps.map(m => m.label), datasets: [{ label: "tok/s median", data: tps.map(m => m.tps_median), backgroundColor: fill(0, .55) }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
   });
   drawTable("t-models");
@@ -432,14 +525,14 @@ function renderTools(d) {
   const top = d.tools.slice(0, 12).reverse();
   mkChart("c-tools", {
     type: "bar",
-    data: { labels: top.map(t => t.tool), datasets: [{ label: "calls", data: top.map(t => t.calls), backgroundColor: "rgba(210,168,255,.55)" }] },
+    data: { labels: top.map(t => t.tool), datasets: [{ label: "calls", data: top.map(t => t.calls), backgroundColor: fill(2, .55) }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { label: c => c.parsed.x + " calls" } } } },
   });
   const lat = d.tools.filter(t => t.p95_s != null).sort((a, b) => b.p95_s - a.p95_s).slice(0, 10).reverse();
   mkChart("c-lat", {
     type: "bar",
-    data: { labels: lat.map(t => t.tool), datasets: [{ label: "p95 (s)", data: lat.map(t => t.p95_s), backgroundColor: "rgba(242,204,96,.55)" }] },
+    data: { labels: lat.map(t => t.tool), datasets: [{ label: "p95 (s)", data: lat.map(t => t.p95_s), backgroundColor: fill(3, .55) }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
   });
   drawTable("t-tools");
@@ -449,13 +542,13 @@ function renderContext(d) {
   const cx = d.context;
   mkChart("c-cx", {
     type: "bar",
-    data: { labels: cx.histogram.bins, datasets: [{ label: "turns", data: cx.histogram.values, backgroundColor: "rgba(126,231,135,.5)" }] },
+    data: { labels: cx.histogram.bins, datasets: [{ label: "turns", data: cx.histogram.values, backgroundColor: fill(0, .5) }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { title: items => "input tokens " + items[0].label } } } },
   });
   mkChart("c-comp", {
     type: "bar",
-    data: { labels: d.daily.map(r => r.date.slice(5)), datasets: [{ label: "compactions", data: d.daily.map(r => r.compactions), backgroundColor: "rgba(255,123,114,.6)" }] },
+    data: { labels: d.daily.map(r => r.date.slice(5)), datasets: [{ label: "compactions", data: d.daily.map(r => r.compactions), backgroundColor: fill(4, .6) }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 15 } } } },
   });
   const errs = d.api_errors_top || [];
@@ -466,28 +559,31 @@ function renderContext(d) {
   const pr = d.projects.slice(0, 8).reverse();
   mkChart("c-projects", {
     type: "bar",
-    data: { labels: pr.map(p => (p.dir || "").split("/").pop() || p.dir), datasets: [{ label: "tokens", data: pr.map(p => p.tokens), backgroundColor: "rgba(242,204,96,.5)" }] },
+    data: { labels: pr.map(p => (p.dir || "").split("/").pop() || p.dir), datasets: [{ label: "tokens", data: pr.map(p => p.tokens), backgroundColor: fill(3, .5) }] },
     options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { label: c => fmtK(c.parsed.x) + " tokens" } } }, scales: { x: { ticks: { callback: v => fmtK(v) } } } },
   });
   drawTable("t-sessions");
 }
 
-async function load() {
+function renderAll(d) {
   charts.forEach(c => c.destroy()); charts.clear();
+  renderKpis(d);
+  renderInsights(d);
+  renderTokens(d);
+  renderHourly(d);
+  renderCalendar(d);
+  renderAgents(d);
+  renderTools(d);
+  renderContext(d);
+}
+async function load() {
   try {
     const r = await fetch("/api/all");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     lastData = d;
-    renderKpis(d);
-    renderInsights(d);
-    renderTokens(d);
-    renderHourly(d);
-    renderCalendar(d);
-    renderAgents(d);
-    renderTools(d);
-    renderContext(d);
+    renderAll(d);
     const h = await (await fetch("/api/health")).json();
     $("#meta").textContent = `db · ${d.scan_rows.sessions} sessions / ${d.scan_rows.turns} turns / ${d.scan_rows.tool_parts} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
     $("#errbox").style.display = "none";
@@ -498,6 +594,25 @@ async function load() {
   }
 }
 
+const THEME_KEY = "opencode-deck-theme";
+const THEME_IDS = ["dark", "light", "nord", "dracula", "everforest", "everforest-light"];
+function systemTheme() { return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; }
+function applyTheme(id) {
+  document.documentElement.dataset.theme = id;
+  theme();
+  if (lastData) renderAll(lastData);
+}
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  const current = THEME_IDS.includes(saved) ? saved : systemTheme();
+  $("#theme").value = current;
+  applyTheme(current);
+}
+$("#theme").addEventListener("change", e => {
+  localStorage.setItem(THEME_KEY, e.target.value);
+  applyTheme(e.target.value);
+});
+
 $("#refresh").onclick = async () => {
   $("#refresh").disabled = true;
   try {
@@ -507,6 +622,7 @@ $("#refresh").onclick = async () => {
   } finally { $("#refresh").disabled = false; }
 };
 
+initTheme();
 load();
 setInterval(load, 120000);
 </script>
