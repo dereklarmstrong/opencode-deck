@@ -236,6 +236,8 @@ class TestDashboard(unittest.TestCase):
         status, body = self.client.get("/")
         self.assertEqual(status, 200)
         self.assertIn("opencode", body.lower())
+        self.assertIn("performance hud", body)
+        self.assertIn("c-hud", body)
 
     def test_chartjs(self):
         status, body = self.client.get("/chart.umd.min.js")
@@ -290,6 +292,25 @@ class TestDashboard(unittest.TestCase):
         # only T1 qualifies for tps: pure = 30s - 3s = 27s, out=100 -> ~3.7
         self.assertEqual(m["tps_samples"], 1)
         self.assertAlmostEqual(m["tps_median"], 100 / 27, places=1)
+
+    def test_recent_tps_hud(self):
+        d = self._all()
+        rt = d["recent_tps"]
+        # only T1 qualifies (T2 in-progress, T3/T6 under 1s pure, T4 zero output)
+        self.assertEqual(len(rt), 1)
+        self.assertAlmostEqual(rt[0]["tps"], 100 / 27, places=1)
+        self.assertEqual(rt[0]["out"], 100)
+        self.assertEqual(rt[0]["model"], "test-27b")
+        self.assertEqual(rt[0]["end"], "test-27b @ vader")
+        self.assertGreaterEqual(rt[0]["dur"], 26.9)
+        self.assertLessEqual(rt[0]["dur"], 27.1)
+        self.assertAlmostEqual(d["recent_tps_avg10"], 100 / 27, places=1)
+        self.assertAlmostEqual(d["median_tps"], 100 / 27, places=1)
+        ip = d["recent_in_progress"]
+        self.assertIsNotNone(ip)
+        self.assertEqual(ip["model"], "test-27b")
+        self.assertEqual(ip["end"], "test-27b @ vader")
+        self.assertGreater(ip["started"], 0)
 
     def test_tools(self):
         d = self._all()
@@ -373,6 +394,10 @@ class TestEmptyDb(unittest.TestCase):
         self.assertEqual(d["total_tokens"], 0)
         self.assertEqual(d["streaks"], {"current": 0, "longest": 0})
         self.assertIsNone(d["median_turn_s"])
+        self.assertEqual(d["recent_tps"], [])
+        self.assertIsNone(d["recent_tps_avg10"])
+        self.assertIsNone(d["median_tps"])
+        self.assertIsNone(d["recent_in_progress"])
         self.assertEqual(len(d["insights"]), 1)
         self.assertEqual(d["tools"], [])
         self.assertEqual(d["models"], [])

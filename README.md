@@ -44,6 +44,8 @@ pipx install "opencode-deck @ git+https://github.com/dereklarmstrong/opencode-de
 
 ## What it shows
 
+- Performance HUD (top of the page): last completed turn's tok/s, last-30-turn
+  trend vs all-time median, avg-last-10 delta, and in-progress turn heads-up
 - KPIs: sessions, turns, subagent calls, total tokens, streaks, API errors
 - Auto-generated insights (night-owl score, fastest/flakiest model, context rot, compaction trend, ...)
 - Daily token flow, sessions/turns over time

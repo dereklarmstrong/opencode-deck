@@ -64,6 +64,23 @@
   .hm-rowlab { font-size: 10px; color: var(--dim); text-align: right; padding-right: 6px; line-height: 1.05; }
   .flex { display: flex; gap: 12px; flex-wrap: wrap; }
   .flex .card { flex: 1 1 320px; }
+  .hud { display: grid; grid-template-columns: 250px minmax(0, 1fr) 210px; background: var(--panel);
+         border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .hud .zone { padding: 14px 18px; min-width: 0; }
+  .hud .zone + .zone { border-left: 1px solid var(--line); }
+  .hud .l { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; }
+  .hud .big { font-size: 34px; font-weight: 700; line-height: 1.15; margin-top: 4px; }
+  .hud .big small { font-size: 13px; color: var(--dim); font-weight: 400; }
+  .hud .sub { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .hud .chart-wrap { height: 150px; }
+  .hud .stat { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 9px; }
+  .hud .stat span { color: var(--dim); }
+  .hud .up { color: var(--accent); }
+  .hud .down { color: var(--err); }
+  @media (max-width: 900px) {
+    .hud { grid-template-columns: 1fr; }
+    .hud .zone + .zone { border-left: none; border-top: 1px solid var(--line); }
+  }
   .dim { color: var(--dim); }
   .errbox { font-size: 12px; color: var(--err); padding: 10px 14px; border: 1px solid var(--err);
             border-radius: 6px; margin-bottom: 10px; display: none; }
@@ -78,6 +95,29 @@
 </header>
 <main>
   <div class="errbox" id="errbox"></div>
+
+  <section>
+    <h2>performance hud</h2>
+    <div class="hud">
+      <div class="zone">
+        <div class="l">last completed turn</div>
+        <div class="big" id="hud-now">— <small>tok/s</small></div>
+        <div class="sub" id="hud-model"></div>
+        <div class="sub" id="hud-when"></div>
+        <div class="sub dim" id="hud-active"></div>
+      </div>
+      <div class="zone">
+        <div class="l" style="margin-bottom:8px">tok/s per turn · last 30 completed · dashed = all-time median</div>
+        <div class="chart-wrap" id="hud-chart"><canvas id="c-hud"></canvas></div>
+      </div>
+      <div class="zone">
+        <div class="l" style="margin-bottom:8px">recent vs baseline</div>
+        <div class="stat"><span>avg last 10</span><b id="hud-avg">—</b></div>
+        <div class="stat"><span>all-time median</span><b id="hud-med">—</b></div>
+        <div class="stat"><span>delta</span><b id="hud-delta">—</b></div>
+      </div>
+    </div>
+  </section>
 
   <section>
     <div class="kpis" id="kpis"></div>
@@ -473,6 +513,70 @@ function renderContext(d) {
   drawTable("t-sessions");
 }
 
+function renderHud(d) {
+  const r = (d.recent_tps || []).slice(-30);
+  const last = r[r.length - 1];
+  if (last) {
+    $("#hud-now").innerHTML = last.tps.toFixed(1) + " <small>tok/s</small>";
+    $("#hud-model").textContent = last.end + " · " + fmtK(last.out) + " out · " + last.dur + "s";
+    $("#hud-when").textContent = "completed " + fmtDur((Date.now() - last.ts) / 1000) + " ago";
+  } else {
+    $("#hud-now").innerHTML = "— <small>tok/s</small>";
+    $("#hud-model").textContent = "";
+    $("#hud-when").textContent = "no completed turns with output";
+  }
+  const ip = d.recent_in_progress;
+  $("#hud-active").textContent = ip
+    ? "in progress: " + ip.end + " for " + fmtDur((Date.now() - ip.started) / 1000)
+    : "";
+  const avg = d.recent_tps_avg10, med = d.median_tps;
+  $("#hud-avg").textContent = avg != null ? avg.toFixed(1) : "—";
+  $("#hud-med").textContent = med != null ? med.toFixed(1) : "—";
+  const de = $("#hud-delta");
+  if (avg != null && med) {
+    const pct = 100 * (avg - med) / med;
+    de.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(0) + "%";
+    de.className = pct >= 0 ? "up" : "down";
+  } else { de.textContent = "—"; de.className = ""; }
+  const wrap = $("#hud-chart");
+  wrap.innerHTML = "<canvas id='c-hud'></canvas>";
+  if (r.length >= 2) {
+    const hh = x => String(new Date(x).getHours()).padStart(2, "0") + ":" + String(new Date(x).getMinutes()).padStart(2, "0");
+    const ds = [
+      { label: "tok/s", data: r.map(x => x.tps), borderColor: "#7ee787",
+        backgroundColor: "rgba(126,231,135,.15)", fill: true, tension: .25,
+        pointRadius: 2, pointHoverRadius: 4, borderWidth: 1.5 },
+    ];
+    if (med != null) ds.push({ label: "all-time median", data: r.map(() => med),
+      borderColor: "rgba(139,152,165,.8)", borderDash: [5, 4], pointRadius: 0, borderWidth: 1, fill: false });
+    mkChart("c-hud", {
+      type: "line",
+      data: { labels: r.map(x => hh(x.ts)), datasets: ds },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            filter: i => i.datasetIndex === 0,
+            callbacks: {
+              title: items => new Date(r[items[0].dataIndex].ts).toLocaleString(),
+              label: c => c.parsed.y.toFixed(1) + " tok/s",
+            },
+          },
+        },
+        scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } }, y: { beginAtZero: true } },
+      },
+    });
+  } else {
+    const el = document.createElement("div");
+    el.className = "dim";
+    el.style.cssText = "display:flex;align-items:center;justify-content:center;height:100%";
+    el.textContent = "need ≥2 completed turns to plot a trend";
+    wrap.appendChild(el);
+  }
+}
+
 async function load() {
   charts.forEach(c => c.destroy()); charts.clear();
   try {
@@ -480,6 +584,7 @@ async function load() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     lastData = d;
+    renderHud(d);
     renderKpis(d);
     renderInsights(d);
     renderTokens(d);

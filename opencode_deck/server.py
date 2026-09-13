@@ -294,12 +294,42 @@ def scan(db_path):
             "error_rate": round(m["errors"] / m["turns"], 3) if m["turns"] else 0.0,
         })
     data["models"].sort(key=lambda r: -r["tokens"])
-    all_tps = [t["out"] / ((t["completed"] - t["created"]) / 1000.0 - tool_time_by_turn[i])
-               for i, t in enumerate(turns)
-               if t["completed"] and t["created"]
-               and 1.0 <= (t["completed"] - t["created"]) / 1000.0 - tool_time_by_turn[i] <= 3600.0
-               and t["out"] > 0]
-    data["median_tps"] = round(statistics.median(all_tps), 1) if all_tps else None
+
+    # ---- recent throughput (HUD) --------------------------------------------
+    # Per-turn tok/s for every completed turn, using the same pure-time filter
+    # as the model-level throughput above (tool wait excluded, 1..3600 s, out > 0).
+    recent = []
+    tps_all = []  # unrounded values, for stats
+    for i, t in enumerate(turns):
+        if not (t["completed"] and t["created"]):
+            continue
+        pure = (t["completed"] - t["created"]) / 1000.0 - tool_time_by_turn[i]
+        if not (1.0 <= pure <= 3600.0 and t["out"] > 0):
+            continue
+        v = t["out"] / pure
+        tps_all.append(v)
+        recent.append({
+            "ts": t["completed"],
+            "model": t["model"][0] or "?",
+            "end": f"{t['model'][0] or '?'} @ {t['model'][1] or '?'}",
+            "tps": round(v, 1),
+            "out": t["out"],
+            "dur": round(pure, 1),
+        })
+    recent.sort(key=lambda r: r["ts"])
+    data["recent_tps"] = recent[-30:]
+    data["recent_tps_avg10"] = round(statistics.mean(tps_all[-10:]), 1) if tps_all else None
+    data["median_tps"] = round(statistics.median(tps_all), 1) if tps_all else None
+    ip = None
+    for t in turns:
+        if t["created"] and not t["completed"] and (ip is None or t["created"] > ip["created"]):
+            ip = t
+    data["recent_in_progress"] = (
+        {"model": ip["model"][0] or "?",
+         "end": f"{ip['model'][0] or '?'} @ {ip['model'][1] or '?'}",
+         "started": ip["created"]}
+        if ip else None
+    )
 
     # ---- tools ----------------------------------------------------------------
     tools = {}
