@@ -2,8 +2,8 @@
 """OpenCode Dashboard — read-only analytics over opencode.db.
 
 Stdlib only. Opens the DB read-only, scans session/message/part into
-in-memory aggregates (mtime-gated, TTL'd), and serves them as JSON plus a
-single-page dashboard.
+in-memory aggregates (content-signature-gated, TTL'd, with a per-range
+aggregate LRU), and serves them as JSON plus a single-page dashboard.
 """
 
 import argparse
@@ -15,7 +15,7 @@ import sqlite3
 import statistics
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
@@ -23,6 +23,12 @@ from urllib.parse import parse_qs
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB = os.path.expanduser("~/.local/share/opencode/opencode.db")
 TTL_S = 120
+# Re-scan throttle: on a live DB the content signature flips with every
+# opencode commit (about once per 1-2 s while a session is active) and a full
+# scan costs ~2.4 s, so without a floor we'd be scanning per request. A usage
+# dashboard tolerates a 15 s freshness cap; POST /api/refresh is the escape
+# hatch for callers that need data right now.
+RESCAN_MIN_S = 15
 STATIC_FILES = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -31,6 +37,12 @@ STATIC_FILES = {
 
 _ctx_lock = threading.Lock()
 _cache = {"db_path": None, "key": None, "ts": 0.0, "data": None}
+# LRU of aggregated payloads, (start_ms, end_ms) -> data. Entries are only
+# valid for the current raw scan: get_cache() clears this whenever a new scan
+# lands, so the range alone is a safe key. Bounded so a churning set of
+# custom ranges can't grow memory without limit.
+AGG_CACHE_MAX = 64
+_agg = OrderedDict()
 
 
 def _local(ms):
@@ -566,6 +578,31 @@ def aggregate(raw, start_ms=None, end_ms=None):
     return data
 
 
+def aggregate_cached(raw, start_ms=None, end_ms=None):
+    """aggregate() with a small per-range LRU (see _agg).
+
+    Windowed re-requests — the browser's 120s refresh, users flipping
+    7d/30d/custom — otherwise re-aggregate the full raw (~400ms at ~34k
+    turns) on every hit. Returns the stored payload on a hit; aggregate() is
+    pure over raw, so the stored dict is safe to serve repeatedly. (A cached
+    payload's generated_at is its computation time; the frontend does not
+    display it.)
+    """
+    key = (start_ms, end_ms)
+    with _ctx_lock:
+        data = _agg.get(key)
+        if data is not None:
+            _agg.move_to_end(key)
+            return data
+    data = aggregate(raw, start_ms, end_ms)
+    with _ctx_lock:
+        _agg[key] = data
+        _agg.move_to_end(key)
+        while len(_agg) > AGG_CACHE_MAX:
+            _agg.popitem(last=False)
+    return data
+
+
 def _day_ms(day_str):
     """Local midnight epoch-ms for a 'YYYY-MM-DD' date string."""
     y, m, d = (int(x) for x in day_str.split("-"))
@@ -703,35 +740,70 @@ def _insights(turns, sessions, data, tool_parts):
     return out
 
 
-def _mtimes(db_path):
-    out = []
-    for p in (db_path, db_path + "-wal", db_path + "-shm"):
-        try:
-            out.append(os.path.getmtime(p))
-        except OSError:
-            out.append(0)
-    return tuple(out)
+def _probe_sig(db_path):
+    """Content staleness probe: per-table (count, max created, max updated).
+
+    The mtime of a WAL database that opencode itself writes to churns on every
+    commit (and on checkpoint noise), so an mtime gate rescans on every
+    request. A content signature instead: both inserts and updates advance
+    the timestamp maxima (opencode maintains time_updated), so the probe
+    can tell real data changes from WAL churn. It is a few small scans —
+    ~5% of a full scan's cost — and raises sqlite3.Error (missing/unreadable
+    DB) exactly like a scan would.
+    """
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        return tuple(
+            conn.execute(
+                f"SELECT COUNT(*), MAX(time_created), MAX(time_updated) FROM {t}"
+            ).fetchone()
+            for t in ("session", "message", "part")
+        )
+    finally:
+        conn.close()
 
 
 def get_cache(force=False):
+    """Raw-scan cache: rescan when force'd, when the content signature
+    changed, or when the TTL expires — but at most once per RESCAN_MIN_S
+    (debounce: on a live DB the signature flips with every opencode commit,
+    and a ~2.4 s full scan per request is the cost of that; a usage
+    dashboard tolerates a 15 s freshness cap, and POST /api/refresh stays
+    the explicit fresh-data escape hatch).
+    """
     now = time.time()
     db = _cache["db_path"]
-    mt = _mtimes(db)
-    stale = _cache["key"] is None or mt != _cache["key"] or (now - _cache["ts"]) > TTL_S
-    if force or stale:
+    if force:
+        stale = True
+    else:
+        sig = _probe_sig(db)  # may raise sqlite3.Error -> 503 at the caller
+        stale = (
+            _cache["data"] is None
+            or sig != _cache["key"]
+            or (now - _cache["ts"]) > TTL_S
+        )
+        if stale and (now - _cache["ts"]) < RESCAN_MIN_S:
+            stale = False  # debounce: bounded staleness beats a full scan
+    if stale:
         with _ctx_lock:
             # re-check inside the lock (a concurrent caller may have refreshed)
             now = time.time()
-            mt = _mtimes(db)
-            fresh = _cache["key"] == mt and (now - _cache["ts"]) <= TTL_S
             if force and now - _cache["ts"] < 1.0:
                 return _cache["data"]  # throttle hammering refreshes
-            if not force and fresh:
-                return _cache["data"]
-            if force or _cache["key"] != mt or (now - _cache["ts"]) > TTL_S:
-                _cache["data"] = scan(db)
-                _cache["key"] = _mtimes(db)
-                _cache["ts"] = time.time()
+            if _cache["data"] is not None:
+                should_scan = True
+                if force:
+                    pass
+                else:
+                    sig = _probe_sig(db)
+                    fresh = sig == _cache["key"] and (now - _cache["ts"]) <= TTL_S
+                    should_scan = (not fresh) and (now - _cache["ts"]) >= RESCAN_MIN_S
+                if not should_scan:
+                    return _cache["data"]
+            _cache["data"] = scan(db)
+            _cache["key"] = _probe_sig(db)
+            _cache["ts"] = time.time()
+            _agg.clear()  # new raw generation -> every cached aggregate is stale
     return _cache["data"]
 
 
@@ -770,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": f"bad range: {e}"}, 400)
                 return
             try:
-                self._json(aggregate(get_cache(), start, end))
+                self._json(aggregate_cached(get_cache(), start, end))
             except sqlite3.Error as e:
                 self._json({"error": f"database unavailable: {e}"}, 503)
         elif path in STATIC_FILES:

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from datetime import datetime, time, timedelta, timezone
 from http.server import ThreadingHTTPServer
 
@@ -402,6 +403,175 @@ class TestEmptyDb(unittest.TestCase):
         self.assertEqual(d["tools"], [])
         self.assertEqual(d["models"], [])
         self.assertEqual(d["context"]["bloat_pct"], 0.0)
+
+
+class TestAggregateCache(unittest.TestCase):
+    """/api/all serves repeat ranges from the aggregate LRU (cycle-2 perf).
+
+    aggregate() is pure over the raw scan, so the handler's aggregate_cached
+    memoizes per (start_ms, end_ms); a fresh raw scan (get_cache rescan)
+    clears the LRU. We watch server.aggregate with a wrapping mock — a cache
+    hit must not call it again.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, "opencode.db")
+        build_fixture(cls.db)
+        cls.client = ServerClient(cls.db)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        # module-level LRU is shared across tests: give every test a
+        # deterministic empty baseline for aggregate-call-count assertions
+        server._agg.clear()
+
+    def test_repeat_range_served_from_cache(self):
+        with mock.patch.object(server, "aggregate", wraps=server.aggregate) as m:
+            _, b1 = self.client.get("/api/all?days=7")
+            _, b2 = self.client.get("/api/all?days=7")
+        self.assertEqual(b1, b2)
+        self.assertEqual(m.call_count, 1, "second identical range should hit the LRU")
+
+    def test_distinct_ranges_are_distinct_entries(self):
+        with mock.patch.object(server, "aggregate", wraps=server.aggregate) as m:
+            self.client.get("/api/all")          # (None, None)
+            self.client.get("/api/all?days=7")   # (start7, end7)
+            self.client.get("/api/all?days=30")  # (start30, end30)
+        self.assertEqual(m.call_count, 3)
+
+    def test_lru_eviction_bound(self):
+        raw = server.get_cache()  # warms the raw cache; get_cache clears _agg on rescan
+        old_max = server.AGG_CACHE_MAX
+        try:
+            server.AGG_CACHE_MAX = 2
+            for i in range(4):
+                server.aggregate_cached(raw, i, i + 1)
+            self.assertLessEqual(len(server._agg), 2)
+            # most recent two survive, oldest evicted
+            self.assertIn((3, 4), server._agg)
+            self.assertNotIn((0, 1), server._agg)
+        finally:
+            server.AGG_CACHE_MAX = old_max
+
+    def test_rescan_invalidates_aggregate_cache(self):
+        # Resize the debounce floor to 0 so the intra-test data change is seen
+        # immediately (the production floor is RESCAN_MIN_S; exercised separately
+        # in test_debounce_holds_scan_until_floor).
+        with mock.patch.object(server, "RESCAN_MIN_S", 0):
+            with mock.patch.object(server, "aggregate", wraps=server.aggregate) as m:
+                _, b1 = self.client.get("/api/all?days=90")
+            self.assertEqual(m.call_count, 1)
+            n1 = json.loads(b1)["n_turns"]
+            # add a turn: the content signature (message count) changes, so the
+            # next get_cache must rescan — mtime is no longer consulted
+            t = _ts((datetime.now() - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0))
+            conn = sqlite3.connect(self.db)
+            conn.execute(
+                "INSERT INTO message VALUES (?, 's1', ?, ?, ?)",
+                ("mCacheExtra", t, t, json.dumps({
+                    "role": "assistant", "agent": "build",
+                    "modelID": "test-27b", "providerID": "vader",
+                    "tokens": {"input": 0, "output": 0, "reasoning": 0,
+                               "cache": {"read": 0, "write": 0}},
+                    "time": {"created": t, "completed": t + 500},
+                })),
+            )
+            conn.commit()
+            conn.close()
+            with mock.patch.object(server, "aggregate", wraps=server.aggregate) as m2:
+                _, b2 = self.client.get("/api/all?days=90")
+        # rescan cleared the LRU: aggregate ran again, and the new turn shows up
+        self.assertEqual(m2.call_count, 1)
+        self.assertEqual(json.loads(b2)["n_turns"], n1 + 1)
+
+    def test_mtime_churn_does_not_rescan(self):
+        """Self-contained: prove the gate is content, not mtime.
+
+        A cold client must scan once; then churning only the db/wal/shm mtimes
+        (no data change) must NOT trigger a second scan. This is the core
+        fix — opencode's live WAL churns mtime on every commit.
+
+        Uses a throwaway DB + client; save/restore the module-global _cache
+        so sibling tests in this class see the class fixture again.
+        """
+        saved_cache = dict(server._cache)
+        tmp = tempfile.TemporaryDirectory()
+        try:
+            db = os.path.join(tmp.name, "opencode.db")
+            build_fixture(db)
+            client = ServerClient(db)
+            with mock.patch.object(server, "scan", wraps=server.scan) as m:
+                status, _ = client.get("/api/all?days=7")
+                self.assertEqual(status, 200)
+                first = m.call_count
+                self.assertGreaterEqual(first, 1, "cold client should scan once")
+                # churn mtime only (no content change)
+                st = os.stat(db)
+                os.utime(db, (st.st_atime + 5, st.st_mtime + 5))
+                for sfx in ("-wal", "-shm"):
+                    p = db + sfx
+                    if os.path.exists(p):
+                        s2 = os.stat(p)
+                        os.utime(p, (s2.st_atime + 5, s2.st_mtime + 5))
+                status2, _ = client.get("/api/all?days=7")
+                self.assertEqual(status2, 200)
+            self.assertEqual(m.call_count, first, "mtime churn must not trigger a rescan")
+            client.close()
+        finally:
+            tmp.cleanup()
+            server._cache.update(saved_cache)
+
+    def test_debounce_holds_scan_until_floor(self):
+        """A signature change within RESCAN_MIN_S holds the scan (bounded
+        staleness); once the floor elapses, the same pending change rescans.
+        """
+        saved_cache = dict(server._cache)
+        tmp = tempfile.TemporaryDirectory()
+        try:
+            db = os.path.join(tmp.name, "opencode.db")
+            build_fixture(db)
+            client = ServerClient(db)
+            with mock.patch.object(server, "RESCAN_MIN_S", 3600):
+                with mock.patch.object(server, "scan", wraps=server.scan) as m:
+                    status, body = client.get("/api/all?days=7")
+                    self.assertEqual(status, 200)
+                    first = m.call_count
+                    self.assertGreaterEqual(first, 1)
+                    n1 = json.loads(body)["n_turns"]
+                    t = _ts(datetime.now().replace(hour=10, minute=0, second=0, microsecond=0))
+                    conn = sqlite3.connect(db)
+                    conn.execute(
+                        "INSERT INTO message VALUES (?, 's1', ?, ?, ?)",
+                        ("mDeb", t, t, json.dumps({
+                            "role": "assistant", "agent": "build",
+                            "modelID": "test-27b", "providerID": "vader",
+                            "tokens": {"input": 0, "output": 0, "reasoning": 0,
+                                       "cache": {"read": 0, "write": 0}},
+                            "time": {"created": t, "completed": t + 100},
+                        })),
+                    )
+                    conn.commit()
+                    conn.close()
+                    status2, _ = client.get("/api/all?days=7")
+                    self.assertEqual(status2, 200)
+                self.assertEqual(m.call_count, first, "within the floor, hold the scan")
+            # floor elapses (0): the still-pending change now rescans
+            with mock.patch.object(server, "RESCAN_MIN_S", 0):
+                with mock.patch.object(server, "scan", wraps=server.scan) as m2:
+                    status3, body3 = client.get("/api/all?days=7")
+                    self.assertEqual(status3, 200)
+                self.assertEqual(m2.call_count, 1, "after the floor, the pending change rescans")
+                self.assertEqual(json.loads(body3)["n_turns"], n1 + 1, "rescan picks up the debounced turn")
+            client.close()
+        finally:
+            tmp.cleanup()
+            server._cache.update(saved_cache)
 
 
 class TestDbUnavailable(unittest.TestCase):
