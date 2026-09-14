@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>opencode deck</title>
 <script src="/chart.umd.min.js"></script>
 <style>
@@ -650,7 +651,7 @@ function setRange(mode, from, to, doLoad = true) {
   $("#range-from").disabled = mode !== "custom";
   $("#range-to").disabled = mode !== "custom";
   const q = rangeQuery();
-  history.replaceState(null, "", q ? "?" + q : "");
+  history.replaceState(null, "", q ? "?" + q : location.pathname);
   if (doLoad) load();
 }
 function initRange() {
