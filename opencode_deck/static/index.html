@@ -84,7 +84,7 @@
   header .meta { color: var(--dim); font-size: 12px; }
   header .spacer { flex: 1; }
    header { flex-wrap: wrap; }
-   header .range { display: flex; align-items: center; gap: 6px; }
+   header .range { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
    header .range button { padding: 4px 9px; font-size: 12px; color: var(--dim); }
    header .range button.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
    header .range input[type="date"] { background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
@@ -123,8 +123,10 @@
   th.sortable { cursor: pointer; }
   th.sortable:hover { color: var(--fg); }
   th .sind { color: var(--accent); font-size: 9px; margin-left: 3px; }
-  td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
-  td.num, th.num { text-align: right; }
+   td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
+   td.num, th.num { text-align: right; }
+   .tscroll { overflow-x: auto; }
+   .grid2 > *, .grid3 > * { min-width: 0; }
   tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
   select { background: var(--panel2); color: var(--accent); border: 1px solid var(--line);
            border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
@@ -138,7 +140,7 @@
   .hm-hlbl { font-size: 9px; color: var(--dim); text-align: center; }
   .hm-rowlab { font-size: 10px; color: var(--dim); text-align: right; padding-right: 6px; line-height: 1.05; }
   .flex { display: flex; gap: 12px; flex-wrap: wrap; }
-  .flex .card { flex: 1 1 320px; }
+   .flex .card { flex: 1 1 320px; min-width: 0; }
   .hud { display: grid; grid-template-columns: 250px minmax(0, 1fr) 210px; background: var(--panel);
          border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .hud .zone { padding: 14px 18px; min-width: 0; }
@@ -383,7 +385,8 @@ const TABLE_DEFS = {
   "t-models": {
     rows: d => d.models,
     columns: [
-      { key: "label", label: "endpoint", type: "str", render: m => esc(m.label) },
+       { key: "label", label: "endpoint", type: "str",
+         td: m => `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(m.label)}">${esc(m.label)}</td>` },
       { key: "sessions", label: "sessions", type: "num", num: true, render: m => m.sessions },
       { key: "turns", label: "turns", type: "num", num: true, render: m => m.turns },
       { key: "tokens", label: "tokens", type: "num", num: true, render: m => fmtK(m.tokens) },
@@ -443,7 +446,7 @@ function renderTable(el, columns, rows) {
   const body = sorted.map(r => `<tr>` + columns.map(c =>
     c.td ? c.td(r) : `<td${c.num ? ' class="num"' : c.cls ? ` class="${c.cls}"` : ""}>${c.render(r)}</td>`
   ).join("") + `</tr>`).join("");
-  el.innerHTML = `<table><tr>${head}</tr>${body}</table>`;
+   el.innerHTML = `<div class="tscroll"><table><tr>${head}</tr>${body}</table></div>`;
 }
 
 function drawTable(id) {
@@ -465,15 +468,17 @@ for (const id in TABLE_DEFS) {
 }
 
 function renderKpis(d) {
+  const allTime = rangeState.mode === "all";
+  const scope = allTime ? "lifetime" : "in window";
   const week = d.daily.slice(-7).reduce((a, r) => a + (r.turns || 0), 0);
   const cards = [
-    [d.n_sessions, "sessions", "+" + d.daily.slice(-7).reduce((a, r) => a + (r.sessions || 0), 0) + " this week"],
-    [d.n_turns, "assistant turns", "+" + week + " this week"],
+    [d.n_sessions, "sessions", "+" + d.daily.slice(-7).reduce((a, r) => a + (r.sessions || 0), 0) + " last 7d"],
+    [d.n_turns, "assistant turns", "+" + week + " last 7d"],
     [d.n_subagents, "subagent spawns", (d.n_sessions ? Math.round(100 * d.n_subagents / d.n_sessions) : 0) + "% of sessions"],
-    [fmtK(d.total_tokens), "tokens total", "in " + fmtK(d.total_in) + " · out " + fmtK(d.total_out)],
+    [fmtK(d.total_tokens), "tokens total", scope + " · in " + fmtK(d.total_in) + " · out " + fmtK(d.total_out)],
     [d.streaks.current, "streak (days)", "longest " + d.streaks.longest],
     [d.median_turn_s ?? "—", "median turn (s)", d.median_tps ? "~" + d.median_tps + " tok/s median" : ""],
-    [d.api_errors, "API errors", "across all turns"],
+    [d.api_errors, "API errors", allTime ? "across all turns" : "within this window"],
     [d.context.compactions_total, "compactions", d.context.compactions_14d + " in last 14d"],
   ];
   $("#kpis").innerHTML = cards.map(([v, l, s]) =>
@@ -538,22 +543,42 @@ function renderHourly(d) {
 function renderCalendar(d) {
   const cal = d.calendar || {};
   const max = Math.max(...Object.values(cal), 1);
-  const today = new Date();
-  const start = new Date(today);
-  const dayW = (today.getDay() + 6) % 7; // 0=Mon
-  start.setDate(start.getDate() - dayW); // Monday of this week
-  const weeks = 12;
-  let html = '<div class="hm" style="grid-template-rows:repeat(7,1fr);grid-template-columns:repeat(' + weeks + ',1fr);gap:3px;max-width:440px">';
-  for (let w = weeks - 1; w >= 0; w--) {
-    for (let day = 6; day >= 0; day--) {
-      const dt = new Date(start);
-      dt.setDate(dt.getDate() + (weeks - 1 - w) * 7 - day);
+  const parseDay = s => { const p = s.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+  const midnight = x => { const v = new Date(x); v.setHours(0, 0, 0, 0); return v; };
+  const mondayOf = x => { const v = midnight(x); v.setDate(v.getDate() - ((v.getDay() + 6) % 7)); return v; };
+  const today = midnight(new Date());
+  // Window follows the active range (#7): all = last 12 weeks ending this week,
+  // n-day = the trailing n days, custom = from..min(to, today); incomplete custom
+  // falls back to the all-time window (the server does the same). No data exists
+  // past today, so the window end is clamped there and later cells render dim.
+  let start, end = new Date(today);
+  if (rangeState.mode === "custom" && rangeState.from && rangeState.to) {
+    const to = parseDay(rangeState.to);
+    end = to < today ? midnight(to) : new Date(today);
+    start = parseDay(rangeState.from);
+    if (start > end) start = new Date(end);
+  } else if (rangeState.mode === "all" || rangeState.mode === "custom") {
+    start = mondayOf(today);
+    start.setDate(start.getDate() - 77); // 12 columns ending this week
+  } else {
+    const n = parseInt(rangeState.mode, 10);
+    start = new Date(today);
+    start.setDate(start.getDate() - ((n >= 1 ? n : 84) - 1));
+  }
+  const first = mondayOf(start);
+  let raw = 0;
+  for (const t = new Date(first); t <= mondayOf(end); t.setDate(t.getDate() + 7)) raw++;
+  let weeks = Math.max(1, Math.min(raw, 26)); // cap wide custom windows at 26 cols
+  if (raw > 26) first.setDate(first.getDate() + (raw - 26) * 7); // drop oldest cols
+  let html = '<div class="hm" style="grid-template-rows:repeat(7,1fr);grid-template-columns:repeat(' + weeks + ',1fr);gap:3px;max-width:' + Math.min(440, weeks * 16) + 'px">';
+  for (let w = 0; w < weeks; w++) {          // left = oldest week
+    for (let r = 0; r < 7; r++) {              // top = Monday
+      const dt = new Date(first);
+      dt.setDate(dt.getDate() + w * 7 + r);
+      if (dt > end) { html += '<div class="cell" style="opacity:.15"></div>'; continue; }
       const key = [dt.getFullYear(), String(dt.getMonth() + 1).padStart(2, "0"), String(dt.getDate()).padStart(2, "0")].join("-");
       const v = cal[key] || 0;
-      const past = dt <= today;
-      html += past
-        ? `<div class="cell" title="${key} — ${v} turns" style="${v ? "background:" + heatColor(v, max) : ""}"></div>`
-        : `<div class="cell" style="opacity:.15"></div>`;
+      html += `<div class="cell" title="${key} — ${v} turns" style="${v ? "background:" + heatColor(v, max) : ""}"></div>`;
     }
   }
   html += "</div>";
@@ -763,7 +788,8 @@ async function load() {
     lastData = d;
     renderAll(d);
     const h = await (await fetch("/api/health")).json();
-    $("#meta").textContent = `${rangeLabel()} · db · ${d.scan_rows.sessions} sessions / ${d.scan_rows.turns} turns / ${d.scan_rows.tool_parts} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+    const toolCalls = d.tools.reduce((a, t) => a + (t.calls || 0), 0);
+    $("#meta").textContent = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
     $("#errbox").style.display = "none";
   } catch (e) {
     $("#errbox").style.display = "block";

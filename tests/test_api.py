@@ -404,5 +404,33 @@ class TestEmptyDb(unittest.TestCase):
         self.assertEqual(d["context"]["bloat_pct"], 0.0)
 
 
+class TestDbUnavailable(unittest.TestCase):
+    """A missing DB must surface as 503 with a machine-readable error (not 500).
+
+    ServerClient starts cold (key=None), so the first request rescans and hits
+    the missing file deterministically. Deleting after a warm request would
+    serve stale cached 200s until TTL — flaky.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "opencode.db")
+        build_empty(self.db)
+        for p in (self.db, self.db + "-wal", self.db + "-shm"):
+            if os.path.exists(p):
+                os.remove(p)
+        self.client = ServerClient(self.db)
+
+    def tearDown(self):
+        self.client.close()
+        self.tmp.cleanup()
+
+    def test_503_missing_db(self):
+        for meth, path in (("get", "/api/health"), ("get", "/api/all"), ("post", "/api/refresh")):
+            status, body = getattr(self.client, meth)(path)
+            self.assertEqual(status, 503, f"{path} -> {body}")
+            self.assertIn("database unavailable", json.loads(body)["error"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

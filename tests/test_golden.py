@@ -22,6 +22,14 @@ Fixture constraints keep the golden time-invariant forever:
   * no compaction markers -> compactions_14d / compactions_prev_14d always 0
   * no in-progress turns
   * no today session
+
+Intentional deviations from the 4c8ca5c baseline (v0.5.1, issues #6-#12) —
+the golden carries these on purpose; do NOT re-run --gen after they land
+(--gen would regenerate from the pre-refactor code and re-introduce the old
+strings):
+  * insights: full weekday names -> "Peak hours: on Monday around 21:00 ..."
+  * insights: new API-error-class insight ("API errors: 1 failed turn ...")
+  * context.bins: last bin labeled "128k+" (was "128k-infk")
 """
 
 import importlib.util

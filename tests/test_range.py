@@ -209,6 +209,14 @@ class TestRange(unittest.TestCase):
         self.assertEqual(d["context"]["bloat_pct"], 0.0)
         self.assertEqual(d["insights"], ["No assistant turns found in the database."])
 
+    def test_overflow_ranges_rejected(self):
+        # out-of-representable-date-range windows are 400s, not 500s
+        self._expect_400("days=99999999")
+        self._expect_400("from=9999-12-30&to=9999-12-31")
+        # ~1000 years back IS still representable: served normally
+        d = self._all("days=365200")
+        self.assertEqual(d["n_turns"], 5)
+
 
 class TestRangeBoundary(unittest.TestCase):
     """Turn A exactly at local midnight of day X (past), turn B exactly at
@@ -362,10 +370,167 @@ class TestParseRange(unittest.TestCase):
 
     def test_errors(self):
         for qs in ("days=0", "days=abc", "days=-1", "from=2026-01-01",
-                  "to=2026-01-01", "from=2020-13-01&to=2020-13-02",
-                  "from=2026-01-05&to=2026-01-01", "from=2026/01/01&to=2026-01-02"):
+                   "to=2026-01-01", "from=2020-13-01&to=2020-13-02",
+                   "from=2026-01-05&to=2026-01-01", "from=2026/01/01&to=2026-01-02"):
             with self.assertRaises(ValueError, msg=qs):
                 server._parse_range(qs)
+
+    def test_overflow(self):
+        for qs in ("days=99999999", "from=9999-12-30&to=9999-12-31"):
+            with self.assertRaises(ValueError, msg=qs):
+                server._parse_range(qs)
+        # ~1000 years back is representable
+        start, end = server._parse_range("days=365200")
+        self.assertIsNotNone(start)
+        self.assertGreater(end, start)
+
+
+class TestLatencyPercentiles(unittest.TestCase):
+    """Tool p50/p95 are nearest-rank percentiles over sorted latencies (issue #8):
+    20 latencies of 100..2000 ms give p50 = 10th-smallest = 1.0 s and
+    p95 = 19th-smallest = 1.9 s — NOT the max (2.0 s)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, "pct.db")
+        cls.client = ServerClient(cls.db)
+        base = _ts((datetime.now() - timedelta(hours=2)).replace(second=0, microsecond=0))
+        conn = sqlite3.connect(cls.db)
+        conn.executescript(SCHEMA)
+        conn.execute(
+            "INSERT INTO session (id, directory, title, agent, model, time_created, time_updated) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("sP", "/tmp/pct", "Pct session", "build",
+             json.dumps({"id": "test-27b", "providerID": "vader"}), base, base + 100000))
+        for i in range(20):  # latencies 0.1 .. 2.0 s, one orphan part each
+            start = base + i * 1000
+            conn.execute(
+                "INSERT INTO part VALUES (?,?,?,?,?,?)",
+                (f"p{i}", "mX", "sP", start, start + (i + 1) * 100,
+                 json.dumps({"type": "tool", "tool": "bash", "callID": f"c{i}",
+                             "state": {"status": "completed",
+                                       "time": {"start": start, "end": start + (i + 1) * 100}}})))
+        conn.commit()
+        conn.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.tmp.cleanup()
+
+    def test_nearest_rank_percentiles(self):
+        status, body = self.client.get("/api/all")
+        self.assertEqual(status, 200)
+        bash = {t["tool"]: t for t in json.loads(body)["tools"]}["bash"]
+        self.assertEqual(bash["calls"], 20)
+        self.assertEqual(bash["p50_s"], 1.0)
+        self.assertEqual(bash["p95_s"], 1.9)  # 19th-smallest, not the max (2.0)
+
+
+class TestHudTimeOrder(unittest.TestCase):
+    """recent_tps_avg10 means the last 10 turns by COMPLETION time over
+    unrounded values (issue #8) — not storage order. Fast turn inserted first
+    (rowid 1) but completing last: time-order avg10 = 13.0, storage-order = 10.0."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, "hud.db")
+        cls.client = ServerClient(cls.db)
+        base = _ts((datetime.now() - timedelta(hours=2)).replace(second=0, microsecond=0))
+        conn = sqlite3.connect(cls.db)
+        conn.executescript(SCHEMA)
+        conn.execute(
+            "INSERT INTO session (id, directory, title, agent, model, time_created, time_updated) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("sH", "/tmp/hud", "Hud session", "build",
+             json.dumps({"id": "test-27b", "providerID": "vader"}), base, base + 60000))
+
+        def turn(mid, created, completed, out):
+            conn.execute("INSERT INTO message VALUES (?,?,?,?,?)",
+                         (mid, "sH", created, created, json.dumps({
+                             "role": "assistant", "agent": "build",
+                             "modelID": "test-27b", "providerID": "vader",
+                             "tokens": {"input": 50, "output": out, "reasoning": 0,
+                                        "cache": {"read": 0, "write": 0}},
+                             "time": {"created": created, "completed": completed}})))
+
+        # 600 out / 15 s = 40 tps, completes LAST (t0 + 15 s)
+        turn("mFast", base, base + 15000, 600)
+        # 12 slow turns: 10 out / 1 s = 10 tps, completing t0+2 s .. t0+13 s
+        for i in range(1, 13):
+            turn(f"mSlow{i}", base + i * 1000, base + i * 1000 + 1000, 10)
+        conn.commit()
+        conn.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.tmp.cleanup()
+
+    def test_avg10_time_sorted(self):
+        status, body = self.client.get("/api/all")
+        self.assertEqual(status, 200)
+        d = json.loads(body)
+        self.assertEqual(len(d["recent_tps"]), 13)
+        # completion order: [10 x12, 40] -> last 10 = nine 10s + the 40 -> 13.0
+        self.assertEqual(d["recent_tps_avg10"], 13.0)
+        # median of [10 x12, 40] across all 13 turns
+        self.assertEqual(d["median_tps"], 10.0)
+
+
+class TestInsightGuards(unittest.TestCase):
+    """flakiest requires >= 20 model turns (issue #12); the API-error insight
+    reports the most common failed-turn class with its share of errors."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, "ins.db")
+        cls.client = ServerClient(cls.db)
+        base = _ts((datetime.now() - timedelta(hours=2)).replace(second=0, microsecond=0))
+        conn = sqlite3.connect(cls.db)
+        conn.executescript(SCHEMA)
+        for sid, mid, pid, n, errs in (("sA", "flaky-model", "vader", 30, 12),
+                                       ("sB", "rare-model", "other", 12, 5)):
+            conn.execute(
+                "INSERT INTO session (id, directory, title, agent, model, time_created, time_updated) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (sid, f"/tmp/{sid}", f"{sid} session", "build",
+                 json.dumps({"id": mid, "providerID": pid}), base, base + 100000))
+            for i in range(n):
+                d = {
+                    "role": "assistant", "agent": "build",
+                    "modelID": mid, "providerID": pid,
+                    "tokens": {"input": 10, "output": 0, "reasoning": 0,
+                               "cache": {"read": 0, "write": 0}},
+                    "time": {"created": base + i * 1000, "completed": base + i * 1000 + 500},
+                }
+                if i < errs:
+                    d["error"] = {"name": "APIError", "data": {"message": "boom",
+                                                               "statusCode": 404}}
+                conn.execute("INSERT INTO message VALUES (?,?,?,?,?)",
+                             (f"m{sid}{i}", sid, base + i * 1000, base + i * 1000,
+                              json.dumps(d)))
+        conn.commit()
+        conn.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.tmp.cleanup()
+
+    def test_insight_guards(self):
+        status, body = self.client.get("/api/all")
+        self.assertEqual(status, 200)
+        joined = " | ".join(json.loads(body)["insights"])
+        # flaky-model: 12/30 = 40% with >= 20 turns -> fires
+        self.assertIn("Flakiest endpoint: flaky-model @ vader — 40% of its turns errored.", joined)
+        # rare-model: 5/12 = 41.7% but only 12 turns -> must not fire anywhere
+        self.assertNotIn("rare-model", joined)
+        # 12 + 5 = 17 failed turns, all APIError
+        self.assertIn("API errors: 17 failed turns — most common: APIError (100% of errors).", joined)
 
 
 if __name__ == "__main__":

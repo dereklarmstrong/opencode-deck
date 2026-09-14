@@ -50,7 +50,7 @@
     "16k-32k",
     "32k-64k",
     "64k-128k",
-    "128k-infk"
+    "128k+"
    ],
    "values": [
     2,
@@ -294,8 +294,9 @@
   "Delegation rate 20% \u2014 1 of 5 sessions are subagent spawns.",
   "Context rot 18% \u2014 turns running with 64k+ input tokens. Context usage looks manageable.",
   "Fastest endpoint: test-27b @ vader \u2014 20 tok/s median over 5 turns.",
+  "API errors: 1 failed turn \u2014 most common: APIError (100% of errors).",
   "bash ate 98% of all tool wall-time (0.0 h).",
-  "Peak hours: Mons around 21:00 local time.",
+  "Peak hours: on Monday around 21:00 local time.",
   "Longest turn: 1.0 h in Golden writing.",
   "Heaviest session: Golden blog \u2014 324k tokens over 3 turns."
  ],

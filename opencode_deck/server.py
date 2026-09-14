@@ -8,6 +8,7 @@ single-page dashboard.
 
 import argparse
 import json
+import math
 import os
 import re
 import sqlite3
@@ -41,18 +42,30 @@ def _local(ms):
 
 
 def _pick_model(msg_model_id, msg_provider, session_model):
-    """Prefer per-message model, fall back to session-level model dict."""
+    """Prefer per-message model, fall back to session-level model dict.
+
+    Handles opencode's `providerID: "provider:model"` shorthand (model id
+    unresolved -> the part after the colon is the model id) and normalizes
+    every missing fragment to "unknown" (issue #12).
+    """
     mid = (msg_model_id or "").strip()
     prov = (msg_provider or "").strip()
-    if mid or prov:
-        return (mid or "?", prov or "?")
-    if isinstance(session_model, dict):
-        return (session_model.get("id") or "?", session_model.get("providerID") or "?")
-    return ("unknown", "unknown")
+    if not mid and not prov and isinstance(session_model, dict):
+        mid = (session_model.get("id") or "").strip()
+        prov = (session_model.get("providerID") or "").strip()
+    if not mid and prov and ":" in prov:
+        prov, mid = prov.split(":", 1)
+    return (mid or "unknown", prov or "unknown")
 
 
 def _fmt_tokens(n):
     return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.0f}k"
+
+
+def _pct(sorted_vals, p):
+    """Nearest-rank percentile of an already-sorted non-empty list (issue #8)."""
+    k = min(len(sorted_vals), max(1, math.ceil(p * len(sorted_vals))))
+    return sorted_vals[k - 1]
 
 
 def _parse_message(r, sessions):
@@ -214,9 +227,10 @@ def aggregate(raw, start_ms=None, end_ms=None):
     inherently time-based generated_at / scan_ms).
 
     Window semantics: a turn is in-window iff its `created` is in [start, end);
-    tool parts and compactions inherit membership from their owning turn; the
-    session-level surfaces collapse to the window's sessions. Session-lifetime
-    token sums become in-window turn sums when windowed.
+    tool parts inherit membership from their owning turn (by part message id),
+    compactions use their own timestamp; session-level surfaces collapse to the
+    window's sessions. Session-lifetime token sums become in-window turn sums
+    when windowed.
     """
     now_ms = raw["now_ms"]
     all_sessions = raw["sessions"]
@@ -369,6 +383,8 @@ def aggregate(raw, start_ms=None, end_ms=None):
                 m["tps"].append(t["out"] / pure)
     data["models"] = []
     for (mid, prov), m in models.items():
+        if m["turns"] == 0 and m["tokens"] == 0:
+            continue  # phantom rows: no turns and no tokens (issue #12)
         tps = sorted(m["tps"])
         data["models"].append({
             "model": mid,
@@ -402,12 +418,17 @@ def aggregate(raw, start_ms=None, end_ms=None):
             "model": t["model"][0] or "?",
             "end": f"{t['model'][0] or '?'} @ {t['model'][1] or '?'}",
             "tps": round(v, 1),
+            "_v": v,  # unrounded value, dropped before serving
             "out": t["out"],
             "dur": round(pure, 1),
         })
     recent.sort(key=lambda r: r["ts"])
+    # "avg last 10" is TIME-sorted by completion (issue #8), unlike the old
+    # storage-order mean; computed on unrounded values so the mean stays exact.
+    data["recent_tps_avg10"] = round(statistics.mean(r["_v"] for r in recent[-10:]), 1) if recent else None
+    for r in recent:
+        r.pop("_v")
     data["recent_tps"] = recent[-30:]
-    data["recent_tps_avg10"] = round(statistics.mean(tps_all[-10:]), 1) if tps_all else None
     data["median_tps"] = round(statistics.median(tps_all), 1) if tps_all else None
     ip = None
     for t in turns:
@@ -437,8 +458,8 @@ def aggregate(raw, start_ms=None, end_ms=None):
             "calls": v["calls"],
             "errors": v["errors"],
             "error_rate": round(v["errors"] / v["calls"], 3) if v["calls"] else 0.0,
-            "p50_s": round(lat[len(lat) // 2], 3) if lat else None,
-            "p95_s": round(lat[int(len(lat) * 0.95)] if lat else 0.0, 3) if lat else None,
+            "p50_s": round(_pct(lat, 0.50), 3) if lat else None,
+            "p95_s": round(_pct(lat, 0.95), 3) if lat else None,
             "wall_s": round(v["wall"], 1),
         })
     data["tools"].sort(key=lambda r: -r["calls"])
@@ -472,7 +493,9 @@ def aggregate(raw, start_ms=None, end_ms=None):
     data["context"] = {
         "histogram": {
             "bins": [
-                f"{bin_edges[i] // 1000}k-{(bin_edges[i + 1] // 1000) if bin_edges[i + 1] != float('inf') else 'inf'}k"
+                f"{bin_edges[i] // 1000}k-{bin_edges[i + 1] // 1000}k"
+                if bin_edges[i + 1] != float("inf")
+                else f"{bin_edges[i] // 1000}k+"
                 for i in range(len(bin_edges) - 1)
             ],
             "values": hist,
@@ -504,19 +527,33 @@ def aggregate(raw, start_ms=None, end_ms=None):
         tok_by_sess = Counter()
         for t in turns:
             tok_by_sess[t["session"]] += t["in"] + t["out"] + t["reason"] + t["cache_r"]
+    span = {}
+    if windowed:
+        # in-window activity span per session (first turn start -> last turn
+        # end) — session-lifetime duration would leak outside the window
+        for t in turns:
+            end_t = t["completed"] if (t["completed"] and t["completed"] > t["created"]) else t["created"]
+            lo, hi = span.get(t["session"], (t["created"], end_t))
+            span[t["session"]] = (min(lo, t["created"]), max(hi, end_t))
     top = []
     for sid, s in sessions.items():
+        if windowed and sid in span:
+            dur = (span[sid][1] - span[sid][0]) / 1000.0
+        elif s["updated"] and s["created"] and s["updated"] >= s["created"]:
+            dur = (s["updated"] - s["created"]) / 1000.0
+        else:
+            dur = None
         top.append({
             "id": sid,
             "title": s["title"],
             "agent": s["agent"],
-            "model": s["model"].get("id") or s["model"].get("providerID") or "?",
+            "model": _pick_model(None, None, s["model"])[0],
             "dir": (s["dir"] or "").rstrip("/").split("/")[-1] or (s["dir"] or ""),
             # windowed: ranked by in-window turn tokens; all-time: session-lifetime
             "tokens": tok_by_sess[sid] if windowed else s["tokens"],
             "turns": turns_per_session.get(sid, 0),
             "errors": errs_per_session.get(sid, 0),
-            "duration_s": round((s["updated"] - s["created"]) / 1000.0) if s["updated"] and s["created"] and s["updated"] >= s["created"] else None,
+            "duration_s": round(dur) if dur is not None else None,
             "subagent": 1 if s["parent"] else 0,
         })
     top.sort(key=lambda r: -r["tokens"])
@@ -560,13 +597,21 @@ def _parse_range(qs):
             raise ValueError("invalid date")
         if d_f > d_t:
             raise ValueError("from is after to")
-        return _day_ms(frm), _day_ms((d_t + timedelta(days=1)).isoformat())
+        try:
+            start = _day_ms(frm)
+            end = _day_ms((d_t + timedelta(days=1)).isoformat())
+        except (OverflowError, ValueError):
+            raise ValueError("range out of representable date range") from None
+        return start, end
     if days is not None:
         if not re.fullmatch(r"\d+", days) or int(days) < 1:
             raise ValueError(f"days must be a positive integer, got {days!r}")
         today = date.today()
-        start = _day_ms((today - timedelta(days=int(days) - 1)).isoformat())
-        end = _day_ms((today + timedelta(days=1)).isoformat())
+        try:
+            start = _day_ms((today - timedelta(days=int(days) - 1)).isoformat())
+            end = _day_ms((today + timedelta(days=1)).isoformat())
+        except (OverflowError, ValueError):
+            raise ValueError("range out of representable date range") from None
         return start, end
     return None, None
 
@@ -604,7 +649,7 @@ def _insights(turns, sessions, data, tool_parts):
     if best_tps:
         out.append(f"Fastest endpoint: {best_tps['label']} — {best_tps['tps_median']:.0f} tok/s median over {best_tps['tps_samples']} turns.")
     flaky = max(
-        (m for m in data["models"] if m["turns"] >= 5),
+        (m for m in data["models"] if m["turns"] >= 20),
         key=lambda m: m["error_rate"],
         default=None,
     )
@@ -619,6 +664,13 @@ def _insights(turns, sessions, data, tool_parts):
     if errant and errant["error_rate"] > 0.02:
         out.append(f"Most errant tool: {errant['tool']} — {100 * errant['error_rate']:.0f}% of its {errant['calls']} calls errored.")
 
+    if data["api_errors"]:
+        top_e, n_e = Counter(t["error"] for t in turns if t["error"]).most_common(1)[0]
+        out.append(
+            f"API errors: {data['api_errors']} failed turn{'s' if data['api_errors'] != 1 else ''} "
+            f"— most common: {top_e} ({100 * n_e / data['api_errors']:.0f}% of errors)."
+        )
+
     tot_wall = sum(t["wall_s"] for t in data["tools"])
     if tot_wall > 0:
         top_tool = max(data["tools"], key=lambda t: t["wall_s"])
@@ -629,8 +681,8 @@ def _insights(turns, sessions, data, tool_parts):
     if any(any(row) for row in data["hourly"]):
         best_w = max(range(7), key=lambda w: sum(data["hourly"][w]))
         best_h = max(range(24), key=lambda h: data["hourly"][best_w][h])
-        dow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][best_w]
-        out.append(f"Peak hours: {dow}s around {best_h}:00 local time.")
+        dow = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][best_w]
+        out.append(f"Peak hours: on {dow} around {best_h}:00 local time.")
 
     dur = [
         ((t["completed"] - t["created"]) / 1000.0, t)
@@ -699,7 +751,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, qs = self.path.partition("?")
         if path == "/api/health":
-            d = get_cache()
+            try:
+                d = get_cache()
+            except sqlite3.Error as e:
+                self._json({"ok": False, "error": f"database unavailable: {e}"}, 503)
+                return
             self._json({
                 "ok": d is not None,
                 "cache_age_s": round(time.time() - _cache["ts"], 1),
@@ -713,11 +769,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 self._json({"error": f"bad range: {e}"}, 400)
                 return
-            self._json(aggregate(get_cache(), start, end))
+            try:
+                self._json(aggregate(get_cache(), start, end))
+            except sqlite3.Error as e:
+                self._json({"error": f"database unavailable: {e}"}, 503)
         elif path in STATIC_FILES:
             fpath = os.path.join(APP_DIR, "static", STATIC_FILES[path])
             try:
-                body = open(fpath, "rb").read()
+                with open(fpath, "rb") as f:
+                    body = f.read()
             except OSError:
                 self._json({"error": "not found"}, 404)
                 return
@@ -733,7 +793,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path == "/api/refresh":
-            d = get_cache(force=True)
+            try:
+                d = get_cache(force=True)
+            except sqlite3.Error as e:
+                self._json({"error": f"database unavailable: {e}"}, 503)
+                return
             self._json({"ok": d is not None, "scan_ms": (d or {}).get("scan_ms"), "rows": (d or {}).get("scan_rows")})
         else:
             self._json({"error": "not found"}, 404)
