@@ -1,0 +1,430 @@
+{
+  "agents": [
+    {
+      "agent": "build",
+      "errors": 0,
+      "sessions": 2,
+      "subagents": 0,
+      "tokens": 521100,
+      "turns": 3
+    },
+    {
+      "agent": "general",
+      "errors": 0,
+      "sessions": 1,
+      "subagents": 1,
+      "tokens": 10600,
+      "turns": 0
+    },
+    {
+      "agent": "Assistant",
+      "errors": 1,
+      "sessions": 1,
+      "subagents": 0,
+      "tokens": 21100,
+      "turns": 2
+    }
+  ],
+  "api_errors": 1,
+  "api_errors_top": [
+    {
+      "count": 1,
+      "error": "APIError 404 192.0.2.42:4242"
+    }
+  ],
+  "calendar": {
+    "2026-09-09": 2,
+    "2026-09-10": 2,
+    "2026-09-12": 1
+  },
+  "context": {
+    "bloat_pct": 20.0,
+    "compactions_14d": 1,
+    "compactions_prev_14d": 0,
+    "compactions_total": 1,
+    "histogram": {
+      "bins": [
+        "0k-8k",
+        "8k-16k",
+        "16k-32k",
+        "32k-64k",
+        "64k-128k",
+        "128k-infk"
+      ],
+      "values": [
+        2,
+        2,
+        0,
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "daily": [
+    {
+      "cache": 8000,
+      "compactions": 1,
+      "date": "2026-09-09",
+      "in": 25000,
+      "out": 120,
+      "reason": 50,
+      "sessions": 2,
+      "turns": 2
+    },
+    {
+      "cache": 100,
+      "compactions": 0,
+      "date": "2026-09-10",
+      "in": 71000,
+      "out": 15,
+      "reason": 0,
+      "sessions": 1,
+      "turns": 2
+    },
+    {
+      "cache": 0,
+      "compactions": 0,
+      "date": "2026-09-12",
+      "in": 400,
+      "out": 50,
+      "reason": 0,
+      "sessions": 1,
+      "turns": 1
+    }
+  ],
+  "db": "/tmp/golden_gk0l_iox/opencode.db",
+  "hourly": [
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "insights": [
+    "Night-owl score 40% \u2014 share of turns between 9pm and 2am.",
+    "Delegation rate 25% \u2014 1 of 4 sessions are subagent spawns.",
+    "Context rot 20% \u2014 turns running with 64k+ input tokens. Context usage looks manageable.",
+    "Compactions: 1 in the last 14 days vs 0 before \u2014 context pressure is rising.",
+    "Flakiest endpoint: test-27b @ vader \u2014 20% of its turns errored.",
+    "bash ate 98% of all tool wall-time (0.0 h).",
+    "Peak hours: Weds around 21:00 local time.",
+    "Longest turn: 0.0 h in Fixture blog work.",
+    "Heaviest session: Fixture blog work \u2014 520k tokens over 2 turns."
+  ],
+  "median_tps": 3.7,
+  "median_turn_s": 1.4,
+  "models": [
+    {
+      "error_rate": 0.2,
+      "errors": 1,
+      "label": "test-27b @ vader",
+      "model": "test-27b",
+      "provider": "vader",
+      "sessions": 4,
+      "tokens": 552800,
+      "tps_median": 3.7,
+      "tps_samples": 1,
+      "turns": 5
+    }
+  ],
+  "n_sessions": 4,
+  "n_subagents": 1,
+  "n_turns": 5,
+  "projects": [
+    {
+      "dir": "/home/derek/blog",
+      "sessions": 2,
+      "tokens": 530650
+    },
+    {
+      "dir": "/home/derek/projects",
+      "sessions": 1,
+      "tokens": 21100
+    },
+    {
+      "dir": "/home/derek",
+      "sessions": 1,
+      "tokens": 1050
+    }
+  ],
+  "scan_rows": {
+    "sessions": 4,
+    "tool_parts": 6,
+    "turns": 5
+  },
+  "streaks": {
+    "current": 1,
+    "longest": 2
+  },
+  "tools": [
+    {
+      "calls": 3,
+      "error_rate": 0.0,
+      "errors": 0,
+      "p50_s": 2.0,
+      "p95_s": 60.0,
+      "tool": "bash",
+      "wall_s": 63.0
+    },
+    {
+      "calls": 1,
+      "error_rate": 0.0,
+      "errors": 0,
+      "p50_s": 1.5,
+      "p95_s": 1.5,
+      "tool": "read",
+      "wall_s": 1.5
+    },
+    {
+      "calls": 1,
+      "error_rate": 1.0,
+      "errors": 1,
+      "p50_s": null,
+      "p95_s": null,
+      "tool": "webfetch",
+      "wall_s": 0.0
+    },
+    {
+      "calls": 1,
+      "error_rate": 0.0,
+      "errors": 0,
+      "p50_s": null,
+      "p95_s": null,
+      "tool": "glob",
+      "wall_s": 0.0
+    }
+  ],
+  "top_sessions": [
+    {
+      "agent": "build",
+      "dir": "blog",
+      "duration_s": 1800,
+      "errors": 0,
+      "id": "s1",
+      "model": "test-27b",
+      "subagent": 0,
+      "title": "Fixture blog work",
+      "tokens": 520050,
+      "turns": 2
+    },
+    {
+      "agent": "Assistant",
+      "dir": "projects",
+      "duration_s": 2700,
+      "errors": 1,
+      "id": "s3",
+      "model": "test-27b",
+      "subagent": 0,
+      "title": "Fixture project",
+      "tokens": 21100,
+      "turns": 2
+    },
+    {
+      "agent": "general",
+      "dir": "blog",
+      "duration_s": 600,
+      "errors": 0,
+      "id": "s2",
+      "model": "test-27b",
+      "subagent": 1,
+      "title": "Fixture subagent",
+      "tokens": 10600,
+      "turns": 0
+    },
+    {
+      "agent": "build",
+      "dir": "derek",
+      "duration_s": 300,
+      "errors": 0,
+      "id": "s4",
+      "model": "test-27b",
+      "subagent": 0,
+      "title": "Fixture today",
+      "tokens": 1050,
+      "turns": 1
+    }
+  ],
+  "total_cache_r": 8100,
+  "total_in": 96400,
+  "total_out": 185,
+  "total_reason": 50,
+  "total_tokens": 552800
+}

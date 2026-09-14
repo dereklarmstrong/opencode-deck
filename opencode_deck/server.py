@@ -9,6 +9,7 @@ single-page dashboard.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import statistics
 import threading
@@ -16,6 +17,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB = os.path.expanduser("~/.local/share/opencode/opencode.db")
@@ -90,7 +92,7 @@ def _parse_message(r, sessions):
     }
 
 
-def _streaks(day_set):
+def _streaks(day_set, anchor_date=None):
     if not day_set:
         return {"current": 0, "longest": 0}
     days = sorted(day_set)
@@ -101,9 +103,11 @@ def _streaks(day_set):
             longest = max(longest, cur)
         else:
             cur = 1
-    today = date.today()
-    anchor = today if today.isoformat() in day_set else (
-        today - timedelta(days=1) if (today - timedelta(days=1)).isoformat() in day_set else None
+    # "Current" is measured from `anchor_date` (the window end, capped at today)
+    # or, when all-time, from today.
+    ref = anchor_date if anchor_date is not None else date.today()
+    anchor = ref if ref.isoformat() in day_set else (
+        ref - timedelta(days=1) if (ref - timedelta(days=1)).isoformat() in day_set else None
     )
     if anchor is not None:
         c, d = 0, anchor
@@ -179,15 +183,68 @@ def scan(db_path):
 
     conn.close()
 
-    # tool wall-time per turn
-    tool_time_by_turn = [0.0] * len(turns)
+    # tool wall-time per turn, keyed by msg id (index-independent, so a windowed
+    # subset of turns can look up its own tool time without position bookkeeping)
+    tool_time = {t["msg_id"]: 0.0 for t in turns}
     for tp in tool_parts:
         i = turns_index.get(tp["msg"])
         if i is None or not tp["start"] or not tp["end"] or tp["end"] < tp["start"]:
             continue
-        tool_time_by_turn[i] += (tp["end"] - tp["start"]) / 1000.0
+        tool_time[turns[i]["msg_id"]] += (tp["end"] - tp["start"]) / 1000.0
 
-    data = {"generated_at": int(time.time()), "db": os.path.abspath(db_path)}
+    return {
+        "db": os.path.abspath(db_path),
+        "sessions": sessions,
+        "turns": turns,
+        "tool_parts": tool_parts,
+        "compactions": compactions,
+        "tool_time": tool_time,
+        "now_ms": int(time.time() * 1000),
+        "scan_ms": int((time.time() - t0) * 1000),
+        "scan_rows": {"sessions": len(sessions), "turns": len(turns), "tool_parts": len(tool_parts)},
+    }
+
+
+def aggregate(raw, start_ms=None, end_ms=None):
+    """Aggregate raw scan intermediates into the dashboard payload.
+
+    start_ms / end_ms define the turn-creation window [start, end) in epoch ms
+    (server-local dates, produced by the caller). Both None = all-time, which
+    must reproduce the pre-refactor payload byte-for-byte (modulo the
+    inherently time-based generated_at / scan_ms).
+
+    Window semantics: a turn is in-window iff its `created` is in [start, end);
+    tool parts and compactions inherit membership from their owning turn; the
+    session-level surfaces collapse to the window's sessions. Session-lifetime
+    token sums become in-window turn sums when windowed.
+    """
+    now_ms = raw["now_ms"]
+    all_sessions = raw["sessions"]
+    tool_time = raw["tool_time"]
+
+    if start_ms is None:
+        windowed = False
+        win_end = now_ms
+        wturns, wparts, wcomps = raw["turns"], raw["tool_parts"], raw["compactions"]
+        wsessions = all_sessions
+    else:
+        windowed = True
+        # A future end (custom range reaching tomorrow) can't swallow "now" —
+        # but the from/to date bounds used below stay the user's actual dates.
+        win_end = min(end_ms, now_ms)
+        wturns = [t for t in raw["turns"] if t["created"] is not None and start_ms <= t["created"] < win_end]
+        win_msg = {t["msg_id"] for t in wturns}
+        wparts = [p for p in raw["tool_parts"] if p["msg"] in win_msg]
+        wcomps = [c for c in raw["compactions"] if c is not None and start_ms <= c < win_end]
+        wsess = {t["session"] for t in wturns}
+        wsessions = {sid: s for sid, s in all_sessions.items() if sid in wsess}
+
+    sessions = wsessions
+    turns, tool_parts, compactions = wturns, wparts, wcomps
+    # per-turn tool wall-time, parallel to `turns` (same index trick as before)
+    tool_time_by_turn = [tool_time.get(t["msg_id"], 0.0) for t in turns]
+
+    data = {"generated_at": int(time.time()), "db": raw["db"]}
 
     # ---- KPIs ---------------------------------------------------------------
     day_set = set()
@@ -200,10 +257,16 @@ def scan(db_path):
         for t in turns
         if t["completed"] and t["created"] and t["completed"] > t["created"]
     ]
-    data["n_sessions"] = len(sessions)
-    data["n_subagents"] = sum(1 for s in sessions.values() if s["parent"])
+    data["n_sessions"] = len(wsessions)
+    data["n_subagents"] = sum(1 for s in wsessions.values() if s["parent"])
     data["n_turns"] = len(turns)
-    data["total_tokens"] = sum(s["tokens"] for s in sessions.values())
+    # Tokens KPI: all-time = session-lifetime totals (tracks the whole inbox);
+    # windowed = in-window assistant-turn tokens (session totals would leak the
+    # full lifetime of every windowed session).
+    if windowed:
+        data["total_tokens"] = sum(t["in"] + t["out"] + t["reason"] + t["cache_r"] for t in turns)
+    else:
+        data["total_tokens"] = sum(s["tokens"] for s in wsessions.values())
     data["total_in"] = sum(t["in"] for t in turns)
     data["total_out"] = sum(t["out"] for t in turns)
     data["total_reason"] = sum(t["reason"] for t in turns)
@@ -211,7 +274,14 @@ def scan(db_path):
     data["api_errors"] = sum(1 for t in turns if t["error"])
     data["median_turn_s"] = round(statistics.median(turn_durs), 1) if turn_durs else None
     data["median_tps"] = None  # set after throughput pass
-    data["streaks"] = _streaks(day_set)
+    # Streaks: all-time anchors to today; a window anchors to min(range end,
+    # today) so a historical range shows the streak as it stood then.
+    if windowed:
+        dte_end, _, _ = _local(end_ms - 1)
+        streak_anchor = min(date.fromisoformat(dte_end), date.today()) if dte_end else date.today()
+    else:
+        streak_anchor = None
+    data["streaks"] = _streaks(day_set, streak_anchor)
 
     # ---- daily series -------------------------------------------------------
     daily = {}
@@ -232,7 +302,15 @@ def scan(db_path):
         dte, _, _ = _local(s["created"])
         if dte:
             daily.setdefault(dte, {"turns": 0, "sessions": 0, "in": 0, "out": 0, "reason": 0, "cache": 0, "compactions": 0})["sessions"] += 1
-    data["daily"] = [{"date": k, **daily[k]} for k in sorted(daily)]
+    if windowed:
+        # date bounds stay the user's actual [from, to] even when `to` is ahead
+        # of now (membership was already clamped above)
+        dmin, _, _ = _local(start_ms)
+        dmax, _, _ = _local(end_ms - 1)
+        keys = [k for k in sorted(daily) if dmin and dmax and dmin <= k <= dmax]
+    else:
+        keys = sorted(daily)
+    data["daily"] = [{"date": k, **daily[k]} for k in keys]
 
     # ---- heatmaps -----------------------------------------------------------
     hourly = [[0] * 24 for _ in range(7)]
@@ -252,7 +330,12 @@ def scan(db_path):
         a = agents[s["agent"]]
         a["sessions"] += 1
         a["subagents"] += 1 if s["parent"] else 0
-        a["tokens"] += s["tokens"]
+    if windowed:
+        for t in turns:
+            agents[t["agent"]]["tokens"] += t["in"] + t["out"] + t["reason"] + t["cache_r"]
+    else:
+        for s in sessions.values():
+            agents[s["agent"]]["tokens"] += s["tokens"]
     for t in turns:
         a = agents[t["agent"]]
         a["turns"] += 1
@@ -267,9 +350,15 @@ def scan(db_path):
         key = _pick_model(None, None, s["model"])
         m = models.setdefault(key, {"label": None, "sessions": 0, "tokens": 0, "turns": 0, "errors": 0, "tps": []})
         m["sessions"] += 1
-        m["tokens"] += s["tokens"]
         if m["label"] is None:
             m["label"] = f"{key[0] or '?'} @ {key[1] or '?'}"
+    if windowed:
+        for t in turns:
+            m = models.setdefault(t["model"], {"label": f"{t['model'][0] or '?'} @ {t['model'][1] or '?'}", "sessions": 0, "tokens": 0, "turns": 0, "errors": 0, "tps": []})
+            m["tokens"] += t["in"] + t["out"] + t["reason"] + t["cache_r"]
+    else:
+        for s in sessions.values():
+            models[_pick_model(None, None, s["model"])]["tokens"] += s["tokens"]
     for i, t in enumerate(turns):
         m = models.setdefault(t["model"], {"label": f"{t['model'][0] or '?'} @ {t['model'][1] or '?'}", "sessions": 0, "tokens": 0, "turns": 0, "errors": 0, "tps": []})
         m["turns"] += 1
@@ -345,9 +434,11 @@ def scan(db_path):
                 break
         if t["in"] >= 64000:
             big += 1
-    now = time.time() * 1000
-    comp_recent = sum(1 for c in compactions if c and (now - c) <= 14 * 86400000)
-    comp_prev = sum(1 for c in compactions if c and 14 * 86400000 < (now - c) <= 28 * 86400000)
+    # 14d/prev-14d compaction windows anchor to min(range end, today);
+    # all-time anchors to now (unchanged).
+    comp_anchor = win_end if windowed else now_ms
+    comp_recent = sum(1 for c in compactions if c and (comp_anchor - c) <= 14 * 86400000)
+    comp_prev = sum(1 for c in compactions if c and 14 * 86400000 < (comp_anchor - c) <= 28 * 86400000)
     data["context"] = {
         "histogram": {
             "bins": [
@@ -367,12 +458,22 @@ def scan(db_path):
     for s in sessions.values():
         p = projects.setdefault(s["dir"], {"sessions": 0, "tokens": 0})
         p["sessions"] += 1
-        p["tokens"] += s["tokens"]
+    if windowed:
+        for t in turns:
+            d = sessions[t["session"]]["dir"]
+            projects.setdefault(d, {"sessions": 0, "tokens": 0})["tokens"] += t["in"] + t["out"] + t["reason"] + t["cache_r"]
+    else:
+        for s in sessions.values():
+            projects[s["dir"]]["tokens"] += s["tokens"]
     data["projects"] = [{"dir": k, **v} for k, v in sorted(projects.items(), key=lambda kv: -kv[1]["tokens"])]
 
     # ---- top sessions ---------------------------------------------------------------
     turns_per_session = Counter(t["session"] for t in turns)
     errs_per_session = Counter(t["session"] for t in turns if t["error"])
+    if windowed:
+        tok_by_sess = Counter()
+        for t in turns:
+            tok_by_sess[t["session"]] += t["in"] + t["out"] + t["reason"] + t["cache_r"]
     top = []
     for sid, s in sessions.items():
         top.append({
@@ -381,7 +482,8 @@ def scan(db_path):
             "agent": s["agent"],
             "model": s["model"].get("id") or s["model"].get("providerID") or "?",
             "dir": (s["dir"] or "").rstrip("/").split("/")[-1] or (s["dir"] or ""),
-            "tokens": s["tokens"],
+            # windowed: ranked by in-window turn tokens; all-time: session-lifetime
+            "tokens": tok_by_sess[sid] if windowed else s["tokens"],
             "turns": turns_per_session.get(sid, 0),
             "errors": errs_per_session.get(sid, 0),
             "duration_s": round((s["updated"] - s["created"]) / 1000.0) if s["updated"] and s["created"] and s["updated"] >= s["created"] else None,
@@ -392,9 +494,50 @@ def scan(db_path):
 
     # ---- insights ---------------------------------------------------------------------
     data["insights"] = _insights(turns, sessions, data, tool_parts)
-    data["scan_ms"] = int((time.time() - t0) * 1000)
-    data["scan_rows"] = {"sessions": len(sessions), "turns": len(turns), "tool_parts": len(tool_parts)}
+    data["scan_ms"] = raw["scan_ms"]
+    data["scan_rows"] = raw["scan_rows"]
     return data
+
+
+def _day_ms(day_str):
+    """Local midnight epoch-ms for a 'YYYY-MM-DD' date string."""
+    y, m, d = (int(x) for x in day_str.split("-"))
+    return int(time.mktime((y, m, d, 0, 0, 0, 0, 0, -1)) * 1000)
+
+
+def _parse_range(qs):
+    """Parse a ?days=N or ?from=D&to=D query string into (start_ms, end_ms).
+
+    (None, None) when unset (all-time). Raises ValueError with a short reason
+    for bad input (callers map it to a 400). Semantics:
+      - days=N: local [today-(N-1) .. today] inclusive
+      - from/to: local [from .. to] inclusive, must be a paired, real, ordered
+        YYYY-MM-DD pair
+    """
+    p = parse_qs(qs)
+    days = p.get("days", [None])[0]
+    frm = p.get("from", [None])[0]
+    to = p.get("to", [None])[0]
+    if days is not None:
+        if not re.fullmatch(r"\d+", days) or int(days) < 1:
+            raise ValueError(f"days must be a positive integer, got {days!r}")
+        today = date.today()
+        start = _day_ms((today - timedelta(days=int(days) - 1)).isoformat())
+        end = _day_ms((today + timedelta(days=1)).isoformat())
+        return start, end
+    if (frm is None) != (to is None):
+        raise ValueError("from and to must be given together")
+    if frm is not None:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", frm) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", to):
+            raise ValueError("from and to must be YYYY-MM-DD")
+        try:
+            d_f, d_t = date.fromisoformat(frm), date.fromisoformat(to)
+        except ValueError:
+            raise ValueError("invalid date")
+        if d_f > d_t:
+            raise ValueError("from is after to")
+        return _day_ms(frm), _day_ms((d_t + timedelta(days=1)).isoformat())
+    return None, None
 
 
 def _insights(turns, sessions, data, tool_parts):
@@ -523,7 +666,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path, _, qs = self.path.partition("?")
         if path == "/api/health":
             d = get_cache()
             self._json({
@@ -534,7 +677,12 @@ class Handler(BaseHTTPRequestHandler):
                 "db": _cache["db_path"],
             })
         elif path == "/api/all":
-            self._json(get_cache())
+            try:
+                start, end = _parse_range(qs)
+            except ValueError as e:
+                self._json({"error": f"bad range: {e}"}, 400)
+                return
+            self._json(aggregate(get_cache(), start, end))
         elif path in STATIC_FILES:
             fpath = os.path.join(APP_DIR, "static", STATIC_FILES[path])
             try:

@@ -19,8 +19,16 @@
            display: flex; align-items: center; gap: 14px; padding: 10px 20px; }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .06em; }
   header h1 .b { color: var(--accent); }
-  header .meta { color: var(--dim); font-size: 12px; }
-  header .spacer { flex: 1; }
+   header .meta { color: var(--dim); font-size: 12px; }
+   header .spacer { flex: 1; }
+   header { flex-wrap: wrap; }
+   header .range { display: flex; align-items: center; gap: 6px; }
+   header .range button { padding: 4px 9px; font-size: 12px; color: var(--dim); }
+   header .range button.on { color: var(--accent); border-color: var(--accent); background: rgba(126,231,135,.08); }
+   header .range input[type="date"] { background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+            border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; color-scheme: dark; }
+   header .range input[type="date"]:disabled { opacity: .35; }
+   header .range .dimsep { color: var(--dim); font-size: 12px; }
   button { background: var(--panel2); color: var(--accent); border: 1px solid var(--line);
            border-radius: 6px; padding: 5px 12px; font: inherit; cursor: pointer; }
   button:hover { border-color: var(--accent); }
@@ -72,6 +80,16 @@
 <body>
 <header>
   <h1>opencode<span class="b">::</span>deck</h1>
+  <div class="range" id="range">
+    <button data-range="all" class="on">all</button>
+    <button data-range="7">7d</button>
+    <button data-range="30">30d</button>
+    <button data-range="90">90d</button>
+    <button data-range="custom">custom</button>
+    <input type="date" id="range-from" disabled>
+    <span class="dimsep">→</span>
+    <input type="date" id="range-to" disabled>
+  </div>
   <div class="meta" id="meta">loading…</div>
   <div class="spacer"></div>
   <button id="refresh">↻ rescan</button>
@@ -473,10 +491,62 @@ function renderContext(d) {
   drawTable("t-sessions");
 }
 
+// --- date range knob -----------------------------------------------------------
+// Module-scope so it survives the 120 s auto-refresh and manual rescans.
+// mode: "all" | "7" | "30" | "90" | "custom" (| any other positive int from the URL).
+const rangeState = { mode: "all", from: "", to: "" };
+function rangeQuery() {
+  if (rangeState.mode === "all") return "";
+  if (rangeState.mode === "custom")
+    return (rangeState.from && rangeState.to) ? `from=${rangeState.from}&to=${rangeState.to}` : "";
+  return `days=${rangeState.mode}`;
+}
+function rangeLabel() {
+  if (rangeState.mode === "all") return "all time";
+  if (rangeState.mode === "custom")
+    return (rangeState.from && rangeState.to) ? `${rangeState.from} → ${rangeState.to}` : "custom (incomplete)";
+  return `last ${rangeState.mode}d`;
+}
+function setRange(mode, from, to, doLoad = true) {
+  rangeState.mode = mode;
+  if (from) rangeState.from = from;
+  if (to) rangeState.to = to;
+  document.querySelectorAll("#range button").forEach(b => b.classList.toggle("on", b.dataset.range === mode));
+  $("#range-from").disabled = mode !== "custom";
+  $("#range-to").disabled = mode !== "custom";
+  const q = rangeQuery();
+  history.replaceState(null, "", q ? "?" + q : "");
+  if (doLoad) load();
+}
+function initRange() {
+  const p = new URLSearchParams(location.search);
+  const days = p.get("days"), from = p.get("from"), to = p.get("to");
+  if (from && to) setRange("custom", from, to, false);
+  else if (days && /^\d+$/.test(days) && +days >= 1) setRange(days, undefined, undefined, false);
+  $("#range-from").value = rangeState.from;
+  $("#range-to").value = rangeState.to;
+  document.querySelectorAll("#range button").forEach(b => {
+    b.onclick = () => {
+      if (b.dataset.range === "custom") {
+        const n = new Date();
+        const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        if (!rangeState.from) rangeState.from = iso(new Date(n - 6 * 86400000));
+        if (!rangeState.to) rangeState.to = iso(n);
+        $("#range-from").value = rangeState.from;
+        $("#range-to").value = rangeState.to;
+      }
+      setRange(b.dataset.range);
+    };
+  });
+  $("#range-from").onchange = e => { if (e.target.value) setRange("custom", e.target.value, rangeState.to ? undefined : e.target.value, !!rangeQuery()); };
+  $("#range-to").onchange = e => { if (e.target.value) setRange("custom", rangeState.from ? undefined : e.target.value, e.target.value, !!rangeQuery()); };
+}
+
 async function load() {
   charts.forEach(c => c.destroy()); charts.clear();
   try {
-    const r = await fetch("/api/all");
+    const q = rangeQuery();
+    const r = await fetch("/api/all" + (q ? "?" + q : ""));
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     lastData = d;
@@ -489,7 +559,7 @@ async function load() {
     renderTools(d);
     renderContext(d);
     const h = await (await fetch("/api/health")).json();
-    $("#meta").textContent = `db · ${d.scan_rows.sessions} sessions / ${d.scan_rows.turns} turns / ${d.scan_rows.tool_parts} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+    $("#meta").textContent = `${rangeLabel()} · db · ${d.scan_rows.sessions} sessions / ${d.scan_rows.turns} turns / ${d.scan_rows.tool_parts} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
     $("#errbox").style.display = "none";
   } catch (e) {
     $("#errbox").style.display = "block";
@@ -507,6 +577,7 @@ $("#refresh").onclick = async () => {
   } finally { $("#refresh").disabled = false; }
 };
 
+initRange();
 load();
 setInterval(load, 120000);
 </script>
