@@ -69,7 +69,17 @@ pipx install "opencode-deck @ git+https://github.com/dereklarmstrong/opencode-de
 - `GET /api/health` — cache age, scan duration, row counts
 
 The DB is opened read-only (`mode=ro`); the dashboard never writes to it.
-Aggregates are computed on each scan (mtime-gated, TTL 120s) and served from memory.
+Aggregates are computed on each scan and served from memory.
+
+**Caching.** The DB this dashboard watches is the one OpenCode itself writes
+to while sessions run, and a WAL database's mtime churns on every commit — so
+an mtime gate would force a full ~2.5 s rescan on every request. Instead the
+cache is gated on a content signature: per-table `COUNT(*)`,
+`MAX(time_created)`, `MAX(time_updated)` probes (~5% of a scan's cost) detect
+real data changes, rescans are floored at one per 15 s (`RESCAN_MIN_S`), and
+per-range aggregates are LRU-cached for the current raw generation, so
+repeating a range is near-free. `POST /api/refresh` stays as the fresh-data
+escape hatch.
 
 ## Tests
 
