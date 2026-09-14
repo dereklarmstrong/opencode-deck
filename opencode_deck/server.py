@@ -842,9 +842,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": f"bad range: {e}"}, 400)
                 return
             try:
-                self._json(aggregate_cached(get_cache(), start, end))
+                d = aggregate_cached(get_cache(), start, end)
             except sqlite3.Error as e:
+                # 503 path returns before the payload is built, so no
+                # raw_scan_ts to attach (also guards a still-None raw cache).
                 self._json({"error": f"database unavailable: {e}"}, 503)
+                return
+            # raw_scan_ts = generation time of the raw scan this payload was
+            # aggregated from (float, seconds). Attached here — at the HTTP
+            # layer — on a FRESH shallow copy: the aggregate LRU stores the
+            # payload by reference, so it must never carry this key. Lets the
+            # live-mode client skip re-renders when nothing was rescanned.
+            self._json({"raw_scan_ts": _cache["ts"], **d})
         elif path in STATIC_FILES:
             fpath = os.path.join(APP_DIR, "static", STATIC_FILES[path])
             try:

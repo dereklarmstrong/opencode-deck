@@ -3,6 +3,17 @@
 User-facing changes per release. The private Forgejo repo is tagged at ship;
 the public GitHub mirror only ever receives tagged-tree snapshots.
 
+## v0.6.0 — 2026-09-14
+
+- **Live mode** (issue #13): optional auto-refresh. A `live` toggle in the
+  header (default off, persisted) polls `/api/all` every 30 s. The server now
+  stamps each response with `raw_scan_ts`, the generation time of the raw
+  scan it was aggregated from; a poll with an unchanged stamp skips the
+  re-render entirely, so idle polling costs nothing but a sub-second round
+  trip. Poll failures keep the last data, flag a connection error, and
+  auto-recover. Indicators respect `prefers-reduced-motion`.
+- Test suite grown to 65.
+
 ## v0.5.2 — 2026-09-14
 
 **Performance (cycle 2).**

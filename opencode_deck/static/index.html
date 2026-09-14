@@ -161,6 +161,19 @@
   .dim { color: var(--dim); }
   .errbox { font-size: 12px; color: var(--err); padding: 10px 14px; border: 1px solid var(--err);
             border-radius: 6px; margin-bottom: 10px; display: none; }
+  /* live mode (#13): toggle + pulse dot; the dot keeps a fixed footprint
+     (transparent when off) so toggling never shifts the header */
+  .live { display: flex; align-items: center; gap: 6px; }
+  #live { padding: 4px 9px; font-size: 12px; color: var(--dim); }
+  #live[aria-pressed="true"] { color: var(--accent); border-color: var(--accent);
+            background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #live-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; flex: none; }
+  #live-dot.on { background: var(--accent); animation: livepulse 1.6s ease-in-out infinite; }
+  #live-dot.err { background: var(--err); animation: none; }
+  @keyframes livepulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { #live-dot.on { animation: none; } }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+        overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -187,6 +200,11 @@
     <option value="everforest-light">everforest light</option>
   </select>
   <button id="refresh">↻ rescan</button>
+  <span class="live">
+    <button id="live" aria-pressed="false" title="live: auto-refresh every 30 s">live</button>
+    <span id="live-dot" aria-hidden="true"></span>
+  </span>
+  <span id="live-status" class="sr" aria-live="polite"></span>
 </header>
 <main>
   <div class="errbox" id="errbox"></div>
@@ -677,7 +695,7 @@ function setRange(mode, from, to, doLoad = true) {
   $("#range-to").disabled = mode !== "custom";
   const q = rangeQuery();
   history.replaceState(null, "", q ? "?" + q : location.pathname);
-  if (doLoad) load();
+  if (doLoad) load(true);  // manual: always renders
 }
 function initRange() {
   const p = new URLSearchParams(location.search);
@@ -779,23 +797,96 @@ function renderAll(d) {
   renderTools(d);
   renderContext(d);
 }
-async function load() {
+// Render gate (#13): `manual` = user-triggered (first load, range change,
+// rescan button) — always renders. Auto polls (live 30 s, background 120 s)
+// come back with the server's raw_scan_ts; one matching the last-seen stamp
+// means no rescan happened, so the whole re-render is skipped (no DOM churn).
+async function load(manual = false) {
   try {
     const q = rangeQuery();
     const r = await fetch("/api/all" + (q ? "?" + q : ""));
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
-    lastData = d;
-    renderAll(d);
-    const h = await (await fetch("/api/health")).json();
-    const toolCalls = d.tools.reduce((a, t) => a + (t.calls || 0), 0);
-    $("#meta").textContent = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
-    $("#errbox").style.display = "none";
+    const skip = !manual && d.raw_scan_ts === lastRawTs;
+    if (typeof d.raw_scan_ts === "number") lastRawTs = d.raw_scan_ts;
+    clearLiveError();  // a 200 (even a skipped one) silently recovers
+    if (!skip) {
+      lastData = d;
+      renderAll(d);
+      const h = await (await fetch("/api/health")).json();
+      const toolCalls = d.tools.reduce((a, t) => a + (t.calls || 0), 0);
+      $("#meta").textContent = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+      $("#errbox").style.display = "none";
+    }
   } catch (e) {
-    $("#errbox").style.display = "block";
-    $("#errbox").textContent = "failed to load data: " + e.message;
-    $("#meta").textContent = "error";
+    if (liveOn) {
+      // keep the last rendered data; the dot turns red; the timer keeps running
+      setLiveError();
+    } else {
+      $("#errbox").style.display = "block";
+      $("#errbox").textContent = "failed to load data: " + e.message;
+      $("#meta").textContent = "error";
+    }
   }
+}
+
+// --- live mode (#13): optional 30 s auto-refresh ----------------------------
+// State persists under `deck-live` (same pattern as the theme). When restored
+// or toggled on: fetch once immediately, then poll every 30 s. When off the
+// live interval is cleared (the 120 s background poll is a separate feature).
+// Poll failures turn the dot red with the last rendered data kept; the next
+// 200 clears it silently.
+const LIVE_KEY = "deck-live";
+const LIVE_MS = 30000;
+let liveOn = false;
+let liveTimer = null;
+let liveError = false;
+let lastRawTs = null;  // last raw_scan_ts seen in a /api/all response
+const liveDot = $("#live-dot");
+
+function paintLive() {
+  $("#live").setAttribute("aria-pressed", String(liveOn));
+  liveDot.classList.toggle("on", liveOn && !liveError);
+  liveDot.classList.toggle("err", liveError);
+  liveDot.title = liveError ? "connection error — retrying"
+                  : liveOn ? "live: auto-refresh every 30 s"
+                  : "live: auto-refresh off";
+  $("#live-status").textContent = liveError ? "connection error, retrying"
+                            : liveOn ? "live auto-refresh on"
+                            : "live auto-refresh off";
+}
+function setLiveError() {
+  if (liveError) return;
+  liveError = true;
+  paintLive();
+}
+function clearLiveError() {
+  if (!liveError) return;
+  liveError = false;
+  paintLive();
+}
+function startLive() {
+  if (liveTimer) clearInterval(liveTimer);
+  liveOn = true;
+  clearLiveError();
+  paintLive();
+  localStorage.setItem(LIVE_KEY, "1");
+  load(true);  // immediate fetch on enable
+  liveTimer = setInterval(() => load(false), LIVE_MS);
+}
+function stopLive() {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+  liveOn = false;
+  clearLiveError();
+  paintLive();
+  localStorage.setItem(LIVE_KEY, "0");
+}
+$("#live").addEventListener("click", () => (liveOn ? stopLive() : startLive()));
+function initLive() {
+  // restore before the first render (same pattern as initTheme)
+  liveOn = localStorage.getItem(LIVE_KEY) === "1";
+  if (liveOn) liveTimer = setInterval(() => load(false), LIVE_MS);
+  paintLive();
 }
 
 const THEME_KEY = "opencode-deck-theme";
@@ -822,14 +913,15 @@ $("#refresh").onclick = async () => {
   try {
     const r = await fetch("/api/refresh", { method: "POST" });
     await r.json();
-    await load();
+    await load(true);  // manual: always renders
   } finally { $("#refresh").disabled = false; }
 };
 
 initTheme();
 initRange();
-load();
-setInterval(load, 120000);
+initLive();  // restores `deck-live` and starts the 30 s poll before first render
+load(true);
+setInterval(() => load(false), 120000);  // background poll; gated on raw_scan_ts like the live poll
 </script>
 </body>
 </html>

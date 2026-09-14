@@ -11,9 +11,10 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -600,6 +601,99 @@ class TestDbUnavailable(unittest.TestCase):
             status, body = getattr(self.client, meth)(path)
             self.assertEqual(status, 503, f"{path} -> {body}")
             self.assertIn("database unavailable", json.loads(body)["error"])
+
+
+class TestLiveMode(unittest.TestCase):
+    """/api/all stamps the raw-scan generation time (issue #13, live mode).
+
+    raw_scan_ts is attached at the HTTP layer only, on a fresh shallow copy:
+    the aggregate LRU stores payloads by reference and must never carry the
+    key. Two unchanged GETs are byte-identical; a real change (insert +
+    POST /api/refresh) advances the stamp.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, "opencode.db")
+        build_fixture(cls.db)
+        cls.client = ServerClient(cls.db)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        # the module-level aggregate LRU is shared across tests
+        server._agg.clear()
+
+    def _get_all(self):
+        status, body = self.client.get("/api/all")
+        self.assertEqual(status, 200, body)
+        return body
+
+    def test_all_includes_raw_scan_ts(self):
+        d = json.loads(self._get_all())
+        self.assertIn("raw_scan_ts", d)
+        self.assertIsInstance(d["raw_scan_ts"], float)
+        self.assertGreater(d["raw_scan_ts"], 0)
+
+    def test_consecutive_gets_byte_identical(self):
+        b1 = self._get_all()
+        b2 = self._get_all()
+        self.assertEqual(b1, b2, "unchanged DB -> identical bodies")
+
+    def test_raw_scan_ts_advances_after_refresh(self):
+        t1 = json.loads(self._get_all())["raw_scan_ts"]
+        t = _ts((datetime.now() - timedelta(days=1)).replace(
+            hour=12, minute=0, second=0, microsecond=0))
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            "INSERT INTO message VALUES (?, 's1', ?, ?, ?)",
+            ("mLiveMode", t, t, json.dumps({
+                "role": "assistant", "agent": "build",
+                "modelID": "test-27b", "providerID": "vader",
+                "tokens": {"input": 0, "output": 0, "reasoning": 0,
+                           "cache": {"read": 0, "write": 0}},
+                "time": {"created": t, "completed": t + 500},
+            })),
+        )
+        conn.commit()
+        conn.close()
+        # POST /api/refresh is a no-op within 1 s of the last scan
+        time.sleep(1.1)
+        status, body = self.client.post("/api/refresh")
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["ok"])
+        t2 = json.loads(self._get_all())["raw_scan_ts"]
+        self.assertGreater(t2, t1)
+
+    def test_cached_aggregate_has_no_raw_scan_ts(self):
+        self._get_all()
+        cached = server._agg.get((None, None))
+        self.assertIsNotNone(cached, "all-time aggregate should be in the LRU")
+        self.assertNotIn("raw_scan_ts", cached,
+                         "raw_scan_ts must not be stored in the cached aggregate")
+
+    def test_response_is_fresh_shallow_copy(self):
+        # The body must be a NEW dict, not the cached aggregate object itself:
+        # if it were the same reference, anything that mutates the payload
+        # (e.g. a future raw_scan_ts attached in place) would poison the LRU.
+        self._get_all()
+        cached = server._agg[(None, None)]
+        captured = {}
+        real = server.Handler._json
+
+        def spy(self_, obj, code=200):
+            captured.setdefault("payload", obj)
+            return real(self_, obj, code)
+
+        with mock.patch.object(server.Handler, "_json", spy):
+            self._get_all()
+        payload = captured["payload"]
+        self.assertIsNot(payload, cached, "response must be a fresh copy")
+        self.assertEqual(payload["n_sessions"], cached["n_sessions"])  # same content
 
 
 if __name__ == "__main__":

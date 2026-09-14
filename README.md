@@ -48,6 +48,8 @@ pipx install "opencode-deck @ git+https://github.com/dereklarmstrong/opencode-de
   trend vs median, avg-last-10 delta, and in-progress turn heads-up
 - Date-range knob (top bar): all time / 7d / 30d / 90d / custom — windows every
   metric; deep-linkable via `?days=N` or `?from=…&to=…`
+- Live mode (top bar): optional 30 s auto-refresh, persisted; re-renders only
+  when the DB was actually rescanned (`raw_scan_ts` unchanged → skip)
 - Six themes (dark, light, nord, dracula, everforest, everforest light) —
   WCAG 4.5:1 / 3:1 contrast-tested, persisted, defaults to system preference
 - KPIs: sessions, turns, subagent calls, total tokens, streaks, API errors
@@ -61,7 +63,9 @@ pipx install "opencode-deck @ git+https://github.com/dereklarmstrong/opencode-de
 
 ## API
 
-- `GET /api/all` — full aggregate payload (one round trip). Optional range:
+- `GET /api/all` — full aggregate payload (one round trip), including
+  `raw_scan_ts`, the generation time (float seconds) of the raw scan the
+  payload was aggregated from. Optional range:
   `days=N` (last N days incl. today) or `from=YYYY-MM-DD&to=YYYY-MM-DD`
   (inclusive, server-local dates); explicit from/to win over days; no params =
   all-time; malformed ranges → 400 `{"error": "bad range: …"}`
