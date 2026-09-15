@@ -30,10 +30,23 @@ def _now_local(*args):
 
 
 def build_fixture(path):
-    """3 real sessions + 1 today session; turns with tools, errors, compactions."""
+    """3 real sessions + 1 today session; turns with tools, errors, compactions.
+
+    The "today" turn is pinned to a moment that is always today AND strictly in
+    the past (now - 5min, or now - 2s if we're in the first minute after
+    midnight), so windowed queries clamped to `now` never exclude it regardless
+    of when the suite runs.
+    """
     today = datetime.now()
     d1 = today - timedelta(days=3)
     d2 = today - timedelta(days=2)
+
+    # Robust "recent today" instant: today and strictly < now.
+    _midnight = today.replace(hour=0, minute=0, second=0, microsecond=0)
+    if (today - _midnight) > timedelta(minutes=1):
+        t_today = today - timedelta(minutes=5)
+    else:
+        t_today = today - timedelta(seconds=2)
 
     def at(day, h, m=0):
         return _ts(day.replace(hour=h, minute=m, second=0, microsecond=0))
@@ -66,7 +79,7 @@ def build_fixture(path):
         ("s1", None, "/home/derek/blog", "Fixture blog work", "build", model, 500000, 12000, 3000, 5000, 50, at(d1, 21, 0), at(d1, 21, 30)),
         ("s2", "s1", "/home/derek/blog", "Fixture subagent", "general", model, 10000, 500, 100, 0, 0, at(d1, 21, 10), at(d1, 21, 20)),
         ("s3", None, "/home/derek/projects", "Fixture project", "Assistant", model, 20000, 900, 200, 0, 0, at(d2, 9, 0), at(d2, 9, 45)),
-        ("s4", None, "/home/derek", "Fixture today", "build", model, 1000, 50, 0, 0, 0, at(today, 8, 0), at(today, 8, 5)),
+        ("s4", None, "/home/derek", "Fixture today", "build", model, 1000, 50, 0, 0, 0, _ts(t_today), _ts(t_today + timedelta(minutes=5))),
     ]
     for sid, parent, d, title, agent, m, ti, to, tr, tc, tw, t0, t1 in sessions:
         conn.execute(
@@ -124,8 +137,8 @@ def build_fixture(path):
     # T5: user message — must not count
     conn.execute("INSERT INTO message VALUES ('m5', 's1', ?, ?, ?)",
                  (t1, t1, json.dumps({"role": "user", "agent": "build", "time": {"created": t1}})))
-    # T6: today's turn (s4) — needed for current streak
-    t6 = at(today, 8, 0)
+    # T6: today's turn (s4) — needed for current streak (recent-today, always in the past)
+    t6 = _ts(t_today)
     conn.execute("INSERT INTO message VALUES ('m7', 's4', ?, ?, ?)",
                  (t6, t6, json.dumps({
                      "role": "assistant", "agent": "build",
@@ -162,7 +175,7 @@ def build_fixture(path):
     _part("p7", "m1", "s1", t1 + 60000, t1 + 60000, {"type": "compaction"})
     conn.commit()
     conn.close()
-    return {"today": today, "d1": d1, "d2": d2, "s1": "s1"}
+    return {"today": today, "d1": d1, "d2": d2, "s1": "s1", "t_today": t_today}
 
 
 def build_empty(path):
@@ -221,7 +234,7 @@ class TestDashboard(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.db = os.path.join(cls.tmp.name, "opencode.db")
-        build_fixture(cls.db)
+        cls.fx = build_fixture(cls.db)
         cls.client = ServerClient(cls.db)
 
     @classmethod
@@ -265,9 +278,8 @@ class TestDashboard(unittest.TestCase):
 
     def test_hourly(self):
         d = self._all()
-        today = datetime.now()
-        w = (today.weekday())
-        self.assertEqual(d["hourly"][w][8], 1)  # T of s4 at 08:00
+        t6 = self.fx["t_today"]
+        self.assertEqual(d["hourly"][t6.weekday()][t6.hour], 1)  # T6 (s4)
 
     def test_daily(self):
         d = self._all()
@@ -545,7 +557,7 @@ class TestAggregateCache(unittest.TestCase):
                     first = m.call_count
                     self.assertGreaterEqual(first, 1)
                     n1 = json.loads(body)["n_turns"]
-                    t = _ts(datetime.now().replace(hour=10, minute=0, second=0, microsecond=0))
+                    t = _ts(datetime.now() - timedelta(seconds=5))  # recent past, in window
                     conn = sqlite3.connect(db)
                     conn.execute(
                         "INSERT INTO message VALUES (?, 's1', ?, ?, ?)",
