@@ -15,10 +15,18 @@ and auto-generated insights.
 ./run.sh                 # http://localhost:8799
 # or:
 python3 -m opencode_deck.server --port 8799 --db ~/.local/share/opencode/opencode.db
+# demo data — no real opencode DB required:
+python3 -m opencode_deck.server --demo
 ```
 
 No dependencies: Python 3 stdlib only (sqlite3, http.server, json).
 Chart.js is vendored in `static/`, no build step, no internet needed.
+
+`--demo` builds a deterministic synthetic ~90-day dataset (~150 sessions,
+~32k turns, 4 models, subagents, compactions, error turns, night-owl curve)
+into `~/.cache/opencode-deck/demo.db`. Every identifier is fictional — no real
+projects, hosts, or sessions — so it's safe for trying the dashboard out or
+for privacy-free screenshots.
 
 ## Install (optional)
 
@@ -34,6 +42,7 @@ Then:
 ```bash
 opencode-deck                    # http://127.0.0.1:8799
 opencode-deck --port 9000 --db /path/to/opencode.db
+opencode-deck --demo             # synthetic data, no real DB
 ```
 
 Or straight from the repo:

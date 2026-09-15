@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import statistics
+import sys
 import threading
 import time
 from collections import Counter, OrderedDict, defaultdict
@@ -887,12 +888,25 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="OpenCode usage dashboard")
     ap.add_argument("--db", default=DEFAULT_DB, help="path to opencode.db")
+    ap.add_argument("--demo", action="store_true",
+                    help="serve a deterministic synthetic dataset "
+                         "(no real data; for trying it out or screenshots)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8799)
     args = ap.parse_args()
-    if not os.path.exists(args.db):
+    if args.demo:
+        from opencode_deck.demo import build_demo_db
+        db = os.path.expanduser("~/.cache/opencode-deck/demo.db")
+        os.makedirs(os.path.dirname(db), exist_ok=True)
+        if not os.path.exists(db):
+            build_demo_db(db)
+        print(f"opencode-deck: demo mode — synthetic data at {db}",
+              file=sys.stderr)
+    elif not os.path.exists(args.db):
         raise SystemExit(f"DB not found: {args.db}")
-    _cache["db_path"] = os.path.abspath(args.db)
+    else:
+        db = args.db
+    _cache["db_path"] = os.path.abspath(db)
     get_cache(force=True)  # warm at startup
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"opencode-deck: http://{args.host}:{args.port} (db={_cache['db_path']})")

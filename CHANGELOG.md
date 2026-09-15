@@ -3,6 +3,26 @@
 User-facing changes per release. The private Forgejo repo is tagged at ship;
 the public GitHub mirror only ever receives tagged-tree snapshots.
 
+## v0.7.0 — 2026-09-15
+
+- **Demo mode** (`--demo`): `opencode-deck --demo` serves a deterministic
+  synthetic ~90-day dataset (`opencode_deck/demo.py`) — ~150 sessions, ~32k
+  turns, ~47k tool parts, 4 models across anthropic/openai/google/ollama, 7
+  tools, ~20% subagent children, context compactions, realistic API-error
+  turns (429/502/503/504), a night-owl hourly curve, and in-progress work on
+  the current day. Every identifier is fictional (no real projects, hosts,
+  people, or sessions), so it is safe for trying the dashboard without an
+  opencode install or for privacy-free screenshots. Built once into
+  `~/.cache/opencode-deck/demo.db`; same seed (default 42) → identical data.
+- Test suite is now green at any time of day: fixtures pin "today" activity
+  to a recent-past instant (now − 5 min) instead of a fixed 08:00 wall time,
+  which previously made the windowed range/debounce tests fail whenever the
+  suite ran before 08:00 local (new turns must never be in the future for a
+  `?days=N` window that is clamped to `now`).
+- Test suite grown to 76 (11 new `tests/test_demo.py`: schema, size, seed
+  determinism, seed divergence, no-private-strings, full aggregate coverage,
+  realistic error classes, night-owl curve, windowing, CLI smoke).
+
 ## v0.6.0 — 2026-09-14
 
 - **Live mode** (issue #13): optional auto-refresh. A `live` toggle in the
