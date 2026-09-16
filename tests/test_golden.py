@@ -90,15 +90,15 @@ def build_golden_fixture(path):
 
     sessions = [
         # sid, parent, directory, title, agent, model, tin, tout, tr, tcr, tcw, t0, t1
-        ("s1", None, "/home/derek/blog", "Golden blog", "build", m_a,
+        ("s1", None, "/tmp/deck-fixture/blog", "Golden blog", "build", m_a,
          0.0, 120000, 2500, 300, 200000, 1000, _ts(2026, 7, 20, 21, 0), _ts(2026, 7, 20, 21, 40)),
-        ("s2", "s1", "/home/derek/blog", "Golden subagent", "general", m_a,
+        ("s2", "s1", "/tmp/deck-fixture/blog", "Golden subagent", "general", m_a,
          0.0, 30000, 100, 0, 50000, 500, _ts(2026, 7, 20, 21, 10), _ts(2026, 7, 20, 21, 20)),
-        ("s3", None, "/home/derek/projects", "Golden project", "Assistant", m_b,
+        ("s3", None, "/tmp/deck-fixture/projects", "Golden project", "Assistant", m_b,
          0.0, 80000, 1500, 50, 0, 200, _ts(2026, 7, 21, 9, 0), _ts(2026, 7, 21, 9, 30)),
-        ("s4", None, "/home/derek/writing", "Golden writing", "build", m_a,
+        ("s4", None, "/tmp/deck-fixture/writing", "Golden writing", "build", m_a,
          0.0, 50000, 200, 0, 40000, 1000, _ts(2026, 8, 1, 10, 0), _ts(2026, 8, 1, 15, 0)),
-        ("s5", None, "/home/derek/writing", "Golden recent", "build", m_b,
+        ("s5", None, "/tmp/deck-fixture/writing", "Golden recent", "build", m_b,
          0.0, 20000, 50, 0, 20000, 500, _ts(2026, 8, 27, 12, 0), _ts(2026, 8, 27, 12, 5)),
     ]
     for sid, parent, d, title, agent, m, cost, ti, to, tr, tc, tw, t0, t1 in sessions:

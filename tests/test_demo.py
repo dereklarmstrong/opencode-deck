@@ -31,8 +31,9 @@ MESSAGE_COLS = ["id", "session_id", "time_created", "time_updated", "data"]
 PART_COLS = ["id", "message_id", "session_id", "time_created",
              "time_updated", "data"]
 
-# Strings that must never appear in a public screenshot of demo data.
-FORBIDDEN = ["orcafam", "192.168", "10.42", "derek", "linkedin", "github.com"]
+# Generic patterns that must never appear in demo data (kept generic so this
+# file can ship in the public repo without encoding anything personal).
+FORBIDDEN = ["192.168.", "10.", "172.16.", "github.com"]
 
 
 def _rows(path):

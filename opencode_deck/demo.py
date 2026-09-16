@@ -23,7 +23,7 @@ _OBJECTS = ["retry handler", "schema v3", "webhook pipeline", "context loader",
             "settings page", "metrics endpoint", "prompt router", "blob store"]
 _TITLES = [f"{v} {o}" for v in _VERBS for o in _OBJECTS]
 DIRS = ["~/code/payments-api", "~/code/infra", "~/code/deck",
-        "~/code/blog", "~/code/homelab"]
+        "~/code/blog", "~/code/kvm-lab"]
 # (providerID, modelID, weight, min turn secs, max turn secs, error prob)
 MODELS = [
     ("anthropic", "claude-sonnet-4-5", 0.40, 3.0, 20.0, 0.015),
@@ -79,7 +79,16 @@ def _pick_hour(rng: random.Random) -> int:
 
 
 def build_demo_db(path: str, seed: int = 42, days: int = 90) -> dict:
-    """Create a deterministic demo opencode.db at `path`. Returns a summary."""
+    """Create a demo opencode.db at `path` and return a summary.
+
+    Data is a fixed synthetic corpus (models, tools, agents, a night-owl
+    activity curve, subagent trees, compactions, API-error turns) derived from
+    `seed` and a fixed ~`days`-day back-window ending at the current wall
+    clock. Same seed + same day → identical counts, totals, and content;
+    timestamps are anchored to today, so a rebuild on a later day shifts the
+    absolute times but not the data. The existing file (and its -wal/-shm
+    sidecars) at `path` is deleted and rebuilt.
+    """
     rng = random.Random(seed)
     now = datetime.now().replace(microsecond=0)
     today = now.replace(hour=0, minute=0, second=0)
@@ -188,13 +197,13 @@ def build_demo_db(path: str, seed: int = 42, days: int = 90) -> dict:
             frac = i / max(1, n_turns - 1)
             created = start + timedelta(hours=duration_h * frac
                                         + rng.uniform(-0.02, 0.02))
-            if is_today and created >= now - timedelta(minutes=3):
+            if is_today and (i == n_turns - 1 or created >= now - timedelta(minutes=3)):
                 created = now - timedelta(minutes=3)
             if i > 0:
                 created = max(created, last_end + timedelta(seconds=1))
             dur_s = rng.uniform(lo, hi)
             inprog = is_today and i >= n_turns - 2 and \
-                created + timedelta(seconds=dur_s) > now
+                (i == n_turns - 1 or created + timedelta(seconds=dur_s) > now)
             if inprog:
                 dur_s = min(dur_s, max(1.0, (now - created).total_seconds() / 2))
             state["ctx"] = 15000 + step * i + rng.uniform(-2000, 2000)

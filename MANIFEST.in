@@ -1,0 +1,3 @@
+prune tests
+prune build
+global-exclude *.pyc

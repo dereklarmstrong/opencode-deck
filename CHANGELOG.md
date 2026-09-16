@@ -1,7 +1,40 @@
 # Changelog
 
-User-facing changes per release. The private Forgejo repo is tagged at ship;
-the public GitHub mirror only ever receives tagged-tree snapshots.
+User-facing changes per release. Each release is tagged on the maintainer's
+Forgejo instance (git.orcafam.com); this repo only ever receives tagged-tree
+snapshots.
+
+## v0.7.1 — 2026-09-16
+
+Pre-publication audit round (security + packaging + docs):
+
+- **Leak fixes for publication:** fixture paths in `tests/` no longer
+  reference a personal home directory (now `/tmp/deck-fixture/...`); the sdist
+  no longer ships `tests/` or the build directory (`MANIFEST.in`); the
+  shipped `systemd/opencode-dashboard.service` is generic
+  (`User=` / `WorkingDirectory=` placeholders) instead of one maintainer's
+  machine; the privacy gate in `tests/test_demo.py` checks generic patterns
+  only (no personal literals in the public repo); demo project dirs use a
+  neutral name (demo corpus regenerated, same determinism guarantees).
+- **Trust boundary documented:** README gained a Security section (no auth,
+  loopback-only by default, what the pages expose). The server now warns on
+  stderr whenever bound to a non-loopback `--host` (any value other than
+  `127.0.0.1` / `::1` / `localhost`).
+- **Hardening:** `esc()` in the frontend now also escapes single quotes
+  (defensive; no exploitable path was found); the `days=` API error no longer
+  echoes the raw request value.
+- **Packaging:** PEP 639 `license = "MIT"` (build requires `setuptools>=77`,
+  redundant License classifier dropped).
+- **systemd unit:** `WantedBy=multi-user.target` (matches the documented
+  system-unit install).
+- **UI:** the status line shows `scanning…` during manual loads (initial
+  load, range change, rescan) so slow uncached scans are visible; live-mode
+  retries restore the last good status line instead of leaving a stale one.
+- **Docs:** README demo wording fixed (determinism is per seed *and* day);
+  the v0.5.1 range-overflow entry now matches actual behavior (representable
+  large windows serve; unrepresentable ones 400).
+- Artifacts rebuilt at 0.7.1 and re-scanned: wheel and sdist contain no
+  personal paths, private hostnames, internal IPs, keys, or tokens.
 
 ## v0.7.0 — 2026-09-15
 
@@ -59,9 +92,11 @@ the public GitHub mirror only ever receives tagged-tree snapshots.
 
 **Defect cycle (issues #6–#12).**
 
-- #6: `/api/all` robustness — range overflow (e.g. `days=99999`) → 400
-  `bad range` instead of 500; missing/unreadable DB → 503 `database
-  unavailable` JSON (not 500) on all endpoints incl. health.
+- #6: `/api/all` robustness — unrepresentable date ranges (e.g.
+  `days=99999999`, before year 1) → 400 `bad range` instead of 500; a large
+  but representable window (e.g. `days=365200`) still serves normally;
+  missing/unreadable DB → 503 `database unavailable` JSON (not 500) on all
+  endpoints incl. health.
 - #7: Calendar windows match the selected range (n days = trailing n days
   incl. today).
 - #8: p50/p95 use nearest-rank; `recent_tps_avg10` is over the last 10

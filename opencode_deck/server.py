@@ -643,7 +643,7 @@ def _parse_range(qs):
         return start, end
     if days is not None:
         if not re.fullmatch(r"\d+", days) or int(days) < 1:
-            raise ValueError(f"days must be a positive integer, got {days!r}")
+            raise ValueError("days must be a positive integer")
         today = date.today()
         try:
             start = _day_ms((today - timedelta(days=int(days) - 1)).isoformat())
@@ -894,6 +894,11 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8799)
     args = ap.parse_args()
+    if args.host not in ("127.0.0.1", "::1", "localhost"):
+        print("opencode-deck: WARNING — binding to a NON-LOOPBACK interface "
+              f"({args.host}) with no authentication: anyone on your network "
+              "can read your agent usage data. Use 127.0.0.1 unless you know "
+              "why.", file=sys.stderr)
     if args.demo:
         from opencode_deck.demo import build_demo_db
         db = os.path.expanduser("~/.cache/opencode-deck/demo.db")

@@ -356,7 +356,7 @@
 const $ = s => document.querySelector(s);
 const fmtK = n => n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"k" : String(n ?? 0);
 const fmtDur = s => s == null ? "—" : s >= 3600 ? (s/3600).toFixed(1)+"h" : s >= 60 ? Math.round(s/60)+"m" : Math.round(s)+"s";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#x27;"}[c]));
 
 /* theme state: reads the 24 per-theme CSS vars so JS stays free of color literals */
 let PALETTE = [];
@@ -804,6 +804,7 @@ function renderAll(d) {
 async function load(manual = false) {
   try {
     const q = rangeQuery();
+    if (manual) $("#meta").textContent = "scanning…";  // visible even on the slow uncached scan
     const r = await fetch("/api/all" + (q ? "?" + q : ""));
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
@@ -815,13 +816,15 @@ async function load(manual = false) {
       renderAll(d);
       const h = await (await fetch("/api/health")).json();
       const toolCalls = d.tools.reduce((a, t) => a + (t.calls || 0), 0);
-      $("#meta").textContent = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+      lastMeta = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+      $("#meta").textContent = lastMeta;
       $("#errbox").style.display = "none";
     }
   } catch (e) {
     if (liveOn) {
       // keep the last rendered data; the dot turns red; the timer keeps running
       setLiveError();
+      if (lastMeta) $("#meta").textContent = lastMeta + " · live retrying";
     } else {
       $("#errbox").style.display = "block";
       $("#errbox").textContent = "failed to load data: " + e.message;
@@ -839,9 +842,10 @@ async function load(manual = false) {
 const LIVE_KEY = "deck-live";
 const LIVE_MS = 30000;
 let liveOn = false;
-let liveTimer = null;
-let liveError = false;
-let lastRawTs = null;  // last raw_scan_ts seen in a /api/all response
+ let liveTimer = null;
+ let liveError = false;
+ let lastRawTs = null;  // last raw_scan_ts seen in a /api/all response
+ let lastMeta = "";     // last successfully rendered meta line (restore on live retry errors)
 const liveDot = $("#live-dot");
 
 function paintLive() {

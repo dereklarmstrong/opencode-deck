@@ -4,8 +4,9 @@ After=network.target
 
 [Service]
 Type=simple
-User=derek
-WorkingDirectory=/home/derek/projects/opencode-dashboard
+# Set these two to your unix user and the path of your opencode-dashboard checkout:
+User=<your-user>
+WorkingDirectory=<path-to-your-opencode-dashboard-checkout>
 ExecStart=/usr/bin/python3 -m opencode_deck.server --host 127.0.0.1 --port 8799
 Restart=on-failure
 RestartSec=3
@@ -14,4 +15,4 @@ PrivateTmp=true
 ProtectSystem=full
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

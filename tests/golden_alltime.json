@@ -333,17 +333,17 @@
  "n_turns": 11,
  "projects": [
   {
-   "dir": "/home/derek/blog",
+   "dir": "/tmp/deck-fixture/blog",
    "sessions": 2,
    "tokens": 404400
   },
   {
-   "dir": "/home/derek/writing",
+   "dir": "/tmp/deck-fixture/writing",
    "sessions": 2,
    "tokens": 131750
   },
   {
-   "dir": "/home/derek/projects",
+   "dir": "/tmp/deck-fixture/projects",
    "sessions": 1,
    "tokens": 81750
   }

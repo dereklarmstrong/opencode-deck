@@ -6,3 +6,5 @@ build/
 *.db-wal
 *.db-shm
 .playwright-mcp/
+/*.png
+

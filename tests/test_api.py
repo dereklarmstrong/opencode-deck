@@ -76,10 +76,10 @@ def build_fixture(path):
 
     model = json.dumps({"id": "test-27b", "providerID": "vader", "variant": "default"})
     sessions = [
-        ("s1", None, "/home/derek/blog", "Fixture blog work", "build", model, 500000, 12000, 3000, 5000, 50, at(d1, 21, 0), at(d1, 21, 30)),
-        ("s2", "s1", "/home/derek/blog", "Fixture subagent", "general", model, 10000, 500, 100, 0, 0, at(d1, 21, 10), at(d1, 21, 20)),
-        ("s3", None, "/home/derek/projects", "Fixture project", "Assistant", model, 20000, 900, 200, 0, 0, at(d2, 9, 0), at(d2, 9, 45)),
-        ("s4", None, "/home/derek", "Fixture today", "build", model, 1000, 50, 0, 0, 0, _ts(t_today), _ts(t_today + timedelta(minutes=5))),
+        ("s1", None, "/tmp/deck-fixture/blog", "Fixture blog work", "build", model, 500000, 12000, 3000, 5000, 50, at(d1, 21, 0), at(d1, 21, 30)),
+        ("s2", "s1", "/tmp/deck-fixture/blog", "Fixture subagent", "general", model, 10000, 500, 100, 0, 0, at(d1, 21, 10), at(d1, 21, 20)),
+        ("s3", None, "/tmp/deck-fixture/projects", "Fixture project", "Assistant", model, 20000, 900, 200, 0, 0, at(d2, 9, 0), at(d2, 9, 45)),
+        ("s4", None, "/tmp/deck-fixture", "Fixture today", "build", model, 1000, 50, 0, 0, 0, _ts(t_today), _ts(t_today + timedelta(minutes=5))),
     ]
     for sid, parent, d, title, agent, m, ti, to, tr, tc, tw, t0, t1 in sessions:
         conn.execute(
