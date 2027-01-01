@@ -1,0 +1,10 @@
+prune tests
+prune build
+global-exclude *.pyc
+# README references these images — must be in the sdist
+graft screenshots
+# internal-only paths — never in the sdist (keep in lockstep with EXCLUDES in publish.sh)
+prune docs
+prune .gitea
+prune .githooks
+exclude AGENTS.md

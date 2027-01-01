@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+*.egg-info/
+*.db
+*.db-wal
+*.db-shm
+.playwright-mcp/
+/*.png
+.DS_Store
+.round/
+

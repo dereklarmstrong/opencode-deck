@@ -1,0 +1,1244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>opencode deck</title>
+<script src="/chart.umd.min.js"></script>
+<style>
+  /* ---- themes: 24 vars each. 11 UI + 12 chart slots (--c0..--c11) + --heat-alpha-min ----
+     --c0..--c4 are a logical copy of accent/accent2/purple/warn/err per theme.
+     :root below is the no-attribute fallback (pre-JS first paint); dark block mirrors it. */
+  :root {
+    --bg: #0b0f14; --panel: #11161d; --panel2: #161d26; --line: #5a6880;
+    --fg: #d7e0ea; --dim: #8b98a5; --accent: #7ee787; --accent2: #79c0ff;
+    --warn: #f2cc60; --err: #ff7b72; --purple: #d2a8ff;
+    --c0: #7ee787; --c1: #79c0ff; --c2: #d2a8ff; --c3: #f2cc60; --c4: #ff7b72;
+    --c5: #56d364; --c6: #a5d6ff; --c7: #f0bf86; --c8: #e3b341; --c9: #ff8bab;
+    --c10: #8bd4b5; --c11: #b392f0;
+    --heat-alpha-min: 0.5;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b0f14; --panel: #11161d; --panel2: #161d26; --line: #5a6880;
+    --fg: #d7e0ea; --dim: #8b98a5; --accent: #7ee787; --accent2: #79c0ff;
+    --warn: #f2cc60; --err: #ff7b72; --purple: #d2a8ff;
+    --c0: #7ee787; --c1: #79c0ff; --c2: #d2a8ff; --c3: #f2cc60; --c4: #ff7b72;
+    --c5: #56d364; --c6: #a5d6ff; --c7: #f0bf86; --c8: #e3b341; --c9: #ff8bab;
+    --c10: #8bd4b5; --c11: #b392f0;
+    --heat-alpha-min: 0.5; /* raised from 0.12: 3:1 non-text gate on faintest heat cell (sRGB compositing) */
+  }
+  :root[data-theme="light"] {
+    --bg: #f6f8fa; --panel: #ffffff; --panel2: #f6f8fa; --line: #8593a6;
+    --fg: #1f2328; --dim: #57606a; --accent: #1a7f37; --accent2: #0969da;
+    --warn: #9a6700; --err: #cf222e; --purple: #8250df;
+    --c0: #1a7f37; --c1: #0969da; --c2: #8250df; --c3: #9a6700; --c4: #cf222e;
+    --c5: #218838; --c6: #0550ae; --c7: #6639ba; --c8: #7d4e00; --c9: #cb356d;
+    --c10: #57606a; --c11: #8250df;
+    --heat-alpha-min: 0.85; /* over a light panel the floor must be near-solid to hold 3:1 */
+  }
+  :root[data-theme="nord"] {
+    --bg: #2e3440; --panel: #3b4252; --panel2: #434c5e; --line: #8593ab;
+    --fg: #eceff4; --dim: #bac4d4; --accent: #93c9da; --accent2: #aec598;
+    --warn: #ebcb8b; --err: #f2adb5; --purple: #d9b6d4;
+    --c0: #93c9da; --c1: #aec598; --c2: #d9b6d4; --c3: #ebcb8b; --c4: #f2adb5;
+    --c5: #9cc7c5; --c6: #a5c3de; --c7: #d8dee9; --c8: #ebcb8b; --c9: #d9b6d4;
+    --c10: #93c9da; --c11: #aec598;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="dracula"] {
+    --bg: #282a36; --panel: #2c2f3e; --panel2: #44475a; --line: #6e7faa;
+    --fg: #f8f8f2; --dim: #b1bad8; --accent: #d4b2fc; --accent2: #8be9fd;
+    --warn: #f1fa8c; --err: #ffa2a2; --purple: #ff9cda;
+    --c0: #d4b2fc; --c1: #8be9fd; --c2: #ff9cda; --c3: #f1fa8c; --c4: #ffa2a2;
+    --c5: #50fa7b; --c6: #8a99d8; --c7: #bd93f9; --c8: #ff79c6; --c9: #f1fa8c;
+    --c10: #8be9fd; --c11: #ffa2a2;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="everforest"] {
+    --bg: #2d3540; --panel: #323c47; --panel2: #414b56; --line: #7c8b9d;
+    --fg: #d3d7cf; --dim: #b7c4bd; --accent: #adcb86; --accent2: #93cbd3;
+    --warn: #e5c07b; --err: #f0a8ab; --purple: #e0b0e2;
+    --c0: #adcb86; --c1: #93cbd3; --c2: #e0b0e2; --c3: #e5c07b; --c4: #f0a8ab;
+    --c5: #9ed681; --c6: #7dcbba; --c7: #d699d6; --c8: #e5c07b; --c9: #74b7c4;
+    --c10: #e0b0e2; --c11: #f0a8ab;
+    --heat-alpha-min: 0.72;
+  }
+  :root[data-theme="everforest-light"] {
+    --bg: #f1f3f2; --panel: #ffffff; --panel2: #e9ece7; --line: #7e8a84;
+    --fg: #323232; --dim: #5b6e66; --accent: #28742b; --accent2: #1f6fa8;
+    --warn: #8a6100; --err: #c62828; --purple: #6a3fb5;
+    --c0: #28742b; --c1: #1f6fa8; --c2: #6a3fb5; --c3: #8a6100; --c4: #c62828;
+    --c5: #388e3c; --c6: #1565c0; --c7: #8e44ad; --c8: #b26a00; --c9: #ad1457;
+    --c10: #00695c; --c11: #512da8;
+    --heat-alpha-min: 0.85;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 14px/1.45 ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace; }
+   header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent);
+            backdrop-filter: blur(6px); border-bottom: 1px solid var(--line);
+            display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 20px; }
+   header h1 { font-size: 16px; margin: 0; letter-spacing: .06em; flex: none; }
+   header h1 .b { color: var(--accent); }
+   /* A15: the status line stays with the range group on line 1 — it grows
+      into the free space and truncates with an ellipsis (full text in its
+      title tooltip) instead of wrapping to an orphaned line */
+   header .meta { color: var(--dim); font-size: 12px; flex: 1 1 0; min-width: 0; overflow: hidden;
+                  text-overflow: ellipsis; white-space: nowrap; }
+   /* A15: the actions cluster wraps to a second line as a unit on narrow
+      viewports — the status line is never orphaned */
+   header .h-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+   @media (max-width: 900px) { header .h-actions { flex-basis: 100%; } }
+   @media (max-width: 480px) { header .range { flex-wrap: wrap; } }
+   /* A15: the custom date inputs take no space unless custom mode is active */
+   #range .dates { display: none; }
+   #range.custom .dates { display: inline-flex; align-items: center; gap: 6px; }
+   header .range { display: flex; align-items: center; gap: 6px; flex: none; }
+   header .range button { padding: 4px 9px; font-size: 12px; color: var(--dim); }
+   header .range button.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+   header .range input[type="date"] { background: var(--panel2); color: var(--fg); border: 1px solid var(--line);
+            border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; color-scheme: dark; }
+  :root[data-theme="light"] .range input[type="date"],
+  :root[data-theme="everforest-light"] .range input[type="date"] { color-scheme: light; }
+   header .range input[type="date"]:disabled { opacity: .35; }
+   header .range .dimsep { color: var(--dim); font-size: 12px; }
+  button { background: var(--panel2); color: var(--accent); border: 1px solid var(--line);
+           border-radius: 6px; padding: 5px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 60px; }
+  section { margin-top: 26px; }
+  section > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .14em;
+                 color: var(--dim); margin: 0 0 12px; }
+  section > h2::before { content: "▸ "; color: var(--accent); }
+   /* A16: fixed 4-up on desktop — the 8 KPI cards form a clean 4×2 with no
+      orphan; 2-up on tablets, 1-up on phones */
+   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+   @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+   @media (max-width: 480px) { .kpis { grid-template-columns: 1fr; } }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .kpi .v { font-size: 22px; font-weight: 700; color: var(--fg); }
+  .kpi .v small { font-size: 12px; color: var(--dim); font-weight: 400; }
+  .kpi .l { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-top: 3px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .card h3 { margin: 0 0 2px; font-size: 13px; color: var(--fg); }
+  .card .so { color: var(--dim); font-size: 12px; margin-bottom: 10px; }
+  .chart-wrap { position: relative; height: 240px; }
+  .chart-wrap.tall { height: 280px; }
+  ul.insights { list-style: none; margin: 0; padding: 0; }
+  ul.insights li { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+                   border-radius: 6px; padding: 10px 14px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--dim); font-weight: 400; text-transform: uppercase;
+       font-size: 10.5px; letter-spacing: .08em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--fg); }
+  th .sind { color: var(--accent); font-size: 9px; margin-left: 3px; }
+   td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
+   td.num, th.num { text-align: right; }
+   .tscroll { overflow-x: auto; }
+   .grid2 > *, .grid3 > * { min-width: 0; }
+  tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  select { background: var(--panel2); color: var(--accent); border: 1px solid var(--line);
+           border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
+  select:hover { border-color: var(--accent); }
+  .badge { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 11px; border: 1px solid var(--line); }
+  .badge.err { border-color: var(--err); color: var(--err); }
+  .badge.ok { border-color: var(--accent); color: var(--accent); }
+  .hm { display: grid; gap: 3px; }
+  .hm .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: var(--panel2); }
+  .hm-labels { display: grid; grid-template-columns: 28px 1fr; gap: 3px; align-items: center; }
+  .hm-hlbl { font-size: 9px; color: var(--dim); text-align: center; }
+  .hm-rowlab { font-size: 10px; color: var(--dim); text-align: right; padding-right: 6px; line-height: 1.05; }
+  .flex { display: flex; gap: 12px; flex-wrap: wrap; }
+   .flex .card { flex: 1 1 320px; min-width: 0; }
+  .hud { display: grid; grid-template-columns: 250px minmax(0, 1fr) 210px; background: var(--panel);
+         border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .hud .zone { padding: 14px 18px; min-width: 0; }
+  .hud .zone + .zone { border-left: 1px solid var(--line); }
+  .hud .l { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; }
+  .hud .big { font-size: 34px; font-weight: 700; line-height: 1.15; margin-top: 4px; }
+  .hud .big small { font-size: 13px; color: var(--dim); font-weight: 400; }
+  .hud .sub { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .hud .chart-wrap { height: 150px; }
+  .hud .stat { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 9px; }
+  .hud .stat span { color: var(--dim); }
+  .hud .up { color: var(--accent); }
+  .hud .down { color: var(--err); }
+  @media (max-width: 900px) {
+    .hud { grid-template-columns: 1fr; }
+    .hud .zone + .zone { border-left: none; border-top: 1px solid var(--line); }
+  }
+  .dim { color: var(--dim); }
+  .errbox { font-size: 12px; color: var(--err); padding: 10px 14px; border: 1px solid var(--err);
+            border-radius: 6px; margin-bottom: 10px; display: none; }
+  /* A6: no-data banner over the charts when a windowed range has no turns —
+     an honest state instead of a wall of empty charts */
+  .empty-banner { font-size: 12.5px; color: var(--warn); padding: 10px 14px;
+                  border: 1px solid var(--warn); border-radius: 6px; margin-bottom: 12px; }
+  /* A5: time-budget card — stacked bar + legend */
+  .tb-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden;
+            border: 1px solid var(--line); }
+  .tb-bar > div { height: 100%; min-width: 0; }
+  .tb-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; }
+  .tb-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  /* live mode (#13): toggle + pulse dot; the dot keeps a fixed footprint
+     (transparent when off) so toggling never shifts the header */
+  .live { display: flex; align-items: center; gap: 6px; }
+  #live { padding: 4px 9px; font-size: 12px; color: var(--dim); }
+  #live[aria-pressed="true"] { color: var(--accent); border-color: var(--accent);
+            background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #live-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; flex: none; }
+  #live-dot.on { background: var(--accent); animation: livepulse 1.6s ease-in-out infinite; }
+  #live-dot.err { background: var(--err); animation: none; }
+  @keyframes livepulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { #live-dot.on { animation: none; } }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+        overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>opencode<span class="b">::</span>deck</h1>
+  <div class="range" id="range">
+    <button data-range="all" class="on">all</button>
+    <button data-range="7">7d</button>
+    <button data-range="30">30d</button>
+    <button data-range="90">90d</button>
+    <button data-range="custom">custom</button>
+    <span class="dates">
+      <input type="date" id="range-from" disabled>
+      <span class="dimsep">→</span>
+      <input type="date" id="range-to" disabled>
+    </span>
+  </div>
+  <div class="meta" id="meta" title="">loading…</div>
+  <div class="h-actions">
+    <select id="theme" title="theme">
+      <option value="dark">dark</option>
+      <option value="light">light</option>
+      <option value="nord">nord</option>
+      <option value="dracula">dracula</option>
+      <option value="everforest">everforest</option>
+      <option value="everforest-light">everforest light</option>
+    </select>
+    <button id="refresh">↻ rescan</button>
+    <span class="live">
+      <button id="live" aria-pressed="false" title="live: auto-refresh every 30 s">live</button>
+      <span id="live-dot" aria-hidden="true"></span>
+    </span>
+    <span id="live-status" class="sr" aria-live="polite"></span>
+  </div>
+</header>
+<main>
+  <div class="errbox" id="errbox"></div>
+
+  <section>
+    <h2>performance hud <span class="badge err" id="canary-chip" hidden></span></h2>
+    <div class="hud">
+      <div class="zone">
+        <div class="l">last completed turn</div>
+        <div class="big" id="hud-now">— <small>tok/s</small></div>
+        <div class="sub" id="hud-model"></div>
+        <div class="sub" id="hud-when"></div>
+        <div class="sub dim" id="hud-active"></div>
+      </div>
+      <div class="zone">
+        <div class="l" style="margin-bottom:8px">decode tok/s per turn · last 30 completed · dashed = median</div>
+        <div class="sub dim" style="margin:0 0 8px">decode = model streaming span only; excludes queue wait and prefill</div>
+        <div class="chart-wrap" id="hud-chart"><canvas id="c-hud"></canvas></div>
+        <div class="sub dim" id="hud-chart-note" style="margin-top:6px"></div>
+      </div>
+      <div class="zone">
+        <div class="l" style="margin-bottom:8px">recent vs baseline</div>
+        <div class="stat"><span id="hud-avg-label">avg decode (10)</span><b id="hud-avg">—</b></div>
+        <div class="stat"><span id="hud-med-label">median decode</span><b id="hud-med">—</b></div>
+        <div class="stat"><span>delta</span><b id="hud-delta">—</b></div>
+        <div class="stat"><span>wait (10)</span><b id="hud-wait">—</b></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3>time budget</h3>
+      <div class="so" id="tb-scope"></div>
+      <div id="tb-row"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <section>
+    <h2>insights</h2>
+    <ul class="insights" id="insights"></ul>
+  </section>
+
+  <section>
+    <h2>activity</h2>
+    <div class="empty-banner" id="empty-banner" hidden></div>
+    <div class="grid2">
+      <div class="card">
+        <h3>tokens per day</h3>
+        <div class="so">input vs output vs reasoning vs cache-read, per local day</div>
+        <div class="chart-wrap tall"><canvas id="c-tokens"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>sessions &amp; turns per day</h3>
+        <div class="so">assistant turns and sessions started, per local day</div>
+        <div class="chart-wrap tall"><canvas id="c-daily"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>hour × weekday</h3>
+        <div class="so">turns by hour of day and weekday</div>
+        <div id="hourly"></div>
+      </div>
+      <div class="card">
+        <h3>calendar</h3>
+        <div class="so">assistant turns per day, GitHub-style</div>
+        <div id="calendar"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>agents &amp; models</h2>
+    <div class="flex">
+      <div class="card">
+        <h3>agent usage (sessions)</h3>
+        <div class="so">who is doing the running</div>
+        <div class="chart-wrap"><canvas id="c-agents"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>endpoint throughput (effective tok/s)</h3>
+        <div class="so">the tuning signal — turns with ≥5 samples; excludes tool wait time</div>
+        <div class="chart-wrap"><canvas id="c-tps"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>models by tokens</h3>
+        <div class="so">top 10 endpoints by total tokens</div>
+        <div class="chart-wrap"><canvas id="c-models"></canvas></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3>endpoint table</h3>
+      <div class="so">error rate = errored assistant turns / all turns on that endpoint · (n) = completed turns with output tokens and 1–3600 s of pure (non-tool) time</div>
+      <div id="t-models"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>tools</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>call counts (top 12)</h3>
+        <div class="so">what the agents reach for</div>
+        <div class="chart-wrap tall"><canvas id="c-tools"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>p95 latency</h3>
+        <div class="so">the ones that hang (log scale)</div>
+        <div class="chart-wrap tall"><canvas id="c-lat"></canvas></div>
+        <div class="dim" id="lat-note" style="font-size:11.5px;margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3>tool table</h3>
+      <div class="so">wall = total tool execution time</div>
+      <div id="t-tools"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>context health</h2>
+    <div class="grid3">
+      <div class="card">
+        <h3>input tokens per turn</h3>
+        <div class="so">context size distribution</div>
+        <div class="chart-wrap"><canvas id="c-cx"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>compactions</h3>
+        <div class="so">per day — when the context hit the wall</div>
+        <div class="chart-wrap"><canvas id="c-comp"></canvas></div>
+        <div id="comp-sessions" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <h3>errors</h3>
+        <div class="so">top API errors</div>
+        <div id="errors" class="dim"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>sessions &amp; projects</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>projects (tokens)</h3>
+        <div class="so">where the activity actually is</div>
+        <div class="chart-wrap"><canvas id="c-projects"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>top sessions</h3>
+        <div class="so">heaviest token burners</div>
+        <div id="t-sessions"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer style="margin-top:30px;color:var(--dim);font-size:11px;text-align:center">
+    read-only over opencode.db · local time · no data leaves this machine
+  </footer>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmtK = n => n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"k" : String(n ?? 0);
+const fmtDur = s => s == null ? "—" : s >= 3600 ? (s/3600).toFixed(1)+"h" : s >= 60 ? Math.round(s/60)+"m" : Math.round(s)+"s";
+// like fmtDur but keeps the seconds for sub-hour values (HUD "wait" chip, e.g. "2m 35s")
+const fmtDurMS = s => { if (s == null) return "—"; const t = Math.round(s); if (t >= 3600) return (t/3600).toFixed(1)+"h"; const m = Math.floor(t/60); return m > 0 ? m+"m "+(t%60)+"s" : t+"s"; };
+// median of a numeric array (client-side, for the HUD decode stats — A1-5)
+const medianOf = a => { const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#x27;"}[c]));
+
+/* theme state: reads the 24 per-theme CSS vars so JS stays free of color literals */
+let PALETTE = [];
+let T = {};
+function hexToRgb(h) {
+  h = h.replace("#", "");
+  if (h.length === 3) h = h.split("").map(x => x + x).join("");
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function theme() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = n => cs.getPropertyValue(n).trim();
+  T = {
+    bg: v("--bg"), panel: v("--panel"), panel2: v("--panel2"), line: v("--line"),
+    fg: v("--fg"), dim: v("--dim"), accent: v("--accent"), accent2: v("--accent2"),
+    warn: v("--warn"), err: v("--err"), purple: v("--purple"),
+    c: Array.from({ length: 12 }, (_, i) => hexToRgb(v("--c" + i))),
+    heatMin: parseFloat(v("--heat-alpha-min")) || 0.12,
+  };
+  PALETTE = T.c.map(([r, g, b]) => "rgb(" + r + "," + g + "," + b + ")");
+  Chart.defaults.color = T.dim;
+  Chart.defaults.borderColor = T.line;
+}
+const fill = (i, a) => "rgba(" + T.c[i][0] + "," + T.c[i][1] + "," + T.c[i][2] + "," + a + ")";
+Chart.defaults.font.family = 'ui-monospace, "JetBrains Mono", Consolas, monospace';
+Chart.defaults.font.size = 11;
+const charts = new Set();
+function mkChart(id, cfg) {
+  const el = document.getElementById(id);
+  if (!el || typeof Chart === "undefined") { if (el) el.closest(".card").classList.add("dim"); return; }
+  const c = new Chart(el, cfg);
+  charts.add(c);
+}
+
+// --- sortable tables ---
+// sortState is keyed by table container id: { key, type, dir }. Module-scope, so it
+// survives load()'s full re-render on the 120 s auto-refresh and the manual refresh;
+// drawTable re-applies it to every fresh payload.
+const sortState = {};
+let lastData = null;
+
+const TABLE_DEFS = {
+  "t-models": {
+    // A10: prefer the turn-level (message-row) attribution for tokens/turns/
+    // errors/sessions; throughput stats (tps) only exist in the frozen key,
+    // so join them in by (model, provider).
+    rows: d => (d.attribution && d.attribution.models
+      ? d.attribution.models.map(m => {
+          const f = (d.models || []).find(x => x.model === m.model && x.provider === m.provider);
+          return f ? { ...m, tps_median: f.tps_median, tps_samples: f.tps_samples } : { ...m, tps_median: null, tps_samples: 0 };
+        })
+      : d.models),
+    columns: [
+       { key: "label", label: "endpoint", type: "str",
+         td: m => `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(m.label)}">${esc(m.label)}</td>` },
+      { key: "sessions", label: "sessions", type: "num", num: true, render: m => m.sessions },
+      // A20: attribution counts every assistant message row (including
+      // interrupted/zero-output ones), so this can exceed the "assistant
+      // turns" KPI, which counts completed work turns
+      { key: "turns", label: "turns", type: "num", num: true,
+        title: "requests incl. interrupted/zero-output turns; the KPI counts completed work turns",
+        render: m => m.turns },
+      { key: "tokens", label: "tokens", type: "num", num: true, render: m => fmtK(m.tokens) },
+      { key: "errors", label: "errors", type: "num", num: true, render: m => m.errors },
+      { key: "error_rate", label: "err%", type: "num", num: true, render: m => (100 * m.error_rate).toFixed(0) + "%" },
+      { key: "tps_median", label: "effective tok/s (n turns)", type: "num", num: true, render: m => `${m.tps_median ?? "—"} <span class="dim">(${m.tps_samples})</span>` },
+    ],
+  },
+  "t-tools": {
+    rows: d => d.tools,
+    columns: [
+      { key: "tool", label: "tool", type: "str", render: t => esc(t.tool) + (t.errors ? ` <span class="badge err">${t.errors} err</span>` : "") },
+      { key: "calls", label: "calls", type: "num", num: true, render: t => t.calls },
+      { key: "errors", label: "errors", type: "num", num: true, render: t => t.errors },
+      { key: "error_rate", label: "err%", type: "num", num: true, render: t => (100 * t.error_rate).toFixed(0) + "%" },
+      // command-level (exit-code) failures — a metric INDEPENDENT of the
+      // opencode-level err% above: opencode marks a shell "completed" even
+      // when the command exits non-zero, so the real failure rate lives in
+      // state.metadata.exit, not state.status. Only shell-like tools emit an
+      // exit code; the rest show "—" (cmd_error_rate null), not a false 0%.
+      { key: "cmd_errors", label: "cmd err", type: "num", num: true,
+        title: t => t.cmd_error_rate != null
+          ? "rate = calls with a non-zero exit code / all calls for the tool (" + t.cmd_errors + " of " + t.calls + "; state.metadata.exit)"
+          : "tool emits no exit code",
+        render: t => t.cmd_error_rate != null ? t.cmd_errors + "/" + t.calls : "—" },
+      { key: "cmd_error_rate", label: "cmd err%", type: "num", num: true,
+        title: "command-level failure rate — independent of the opencode-level err% column",
+        render: t => t.cmd_error_rate != null ? (100 * t.cmd_error_rate).toFixed(0) + "%" : "—" },
+      // A17: human durations (fmtDur) with the raw seconds in a tooltip
+      { key: "p50_s", label: "p50", type: "num", num: true, title: t => t.p50_s != null ? t.p50_s + " s" : "", render: t => fmtDur(t.p50_s) },
+      { key: "p95_s", label: "p95", type: "num", num: true, title: t => t.p95_s != null ? t.p95_s + " s" : "", render: t => fmtDur(t.p95_s) },
+      { key: "wall_s", label: "wall", type: "num", num: true, render: t => fmtDur(t.wall_s) },
+    ],
+  },
+  "t-sessions": {
+    rows: d => d.top_sessions,
+    columns: [
+      { key: "title", label: "title", type: "str",
+        td: s => `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.title)}">${esc(s.title)}${s.subagent ? ' <span class="dim">sub</span>' : ""}</td>` },
+      { key: "agent", label: "agent", type: "str", render: s => esc(s.agent) },
+      { key: "model", label: "model", type: "str", cls: "dim", render: s => esc(s.model) },
+      { key: "dir", label: "dir", type: "str", cls: "dim", render: s => esc(s.dir || "") },
+      { key: "tokens", label: "tokens", type: "num", num: true, render: s => fmtK(s.tokens) },
+      { key: "turns", label: "turns", type: "num", num: true, render: s => s.turns },
+      { key: "errors", label: "err", type: "num", num: true, render: s => s.errors },
+      { key: "duration_s", label: "dur", type: "num", num: true, render: s => fmtDur(s.duration_s) },
+    ],
+  },
+};
+
+function sortRows(rows, key, type, dir) {
+  const m = dir === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const av = a[key], bv = b[key];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1; // nulls always last, regardless of direction
+    if (bv == null) return -1;
+    const c = type === "str" ? String(av).localeCompare(String(bv)) : av - bv;
+    return c * m;
+  });
+}
+
+function renderTable(el, columns, rows) {
+  const st = sortState[el.id];
+  const sorted = st ? sortRows(rows, st.key, st.type, st.dir) : rows;
+  const head = columns.map(c => {
+    const active = st && st.key === c.key;
+    const ind = active ? `<span class="sind">${st.dir === "asc" ? "▴" : "▾"}</span>` : "";
+    return `<th class="sortable${c.num ? " num" : ""}" data-key="${c.key}" data-type="${c.type}">${c.label}${ind}</th>`;
+  }).join("");
+  const body = sorted.length
+    ? sorted.map(r => `<tr>` + columns.map(c => {
+        // A17/A20: per-cell tooltip (static string or per-row function) —
+        // raw values behind human-formatted cells
+        const t = c.title != null ? (typeof c.title === "function" ? c.title(r) : c.title) : null;
+        return c.td ? c.td(r)
+          : `<td${c.num ? ' class="num"' : c.cls ? ` class="${c.cls}"` : ""}${t ? ` title="${esc(t)}"` : ""}>${c.render(r)}</td>`;
+      }).join("") + `</tr>`).join("")
+    : `<tr><td colspan="${columns.length}" class="dim" style="text-align:center">${rangeScope() === "window" ? "no data in this window" : "no data"}</td></tr>`;
+   el.innerHTML = `<div class="tscroll"><table><tr>${head}</tr>${body}</table></div>`;
+}
+
+function drawTable(id) {
+  const def = TABLE_DEFS[id];
+  renderTable(document.getElementById(id), def.columns, def.rows(lastData));
+}
+
+for (const id in TABLE_DEFS) {
+  document.getElementById(id).addEventListener("click", e => {
+    const th = e.target.closest("th.sortable");
+    if (!th) return;
+    const key = th.dataset.key, type = th.dataset.type;
+    const st = sortState[id] || (sortState[id] = {});
+    st.type = type;
+    if (st.key === key) st.dir = st.dir === "asc" ? "desc" : "asc";
+    else { st.key = key; st.dir = type === "str" ? "asc" : "desc"; }
+    drawTable(id);
+  });
+}
+
+function renderKpis(d) {
+  const allTime = rangeState.mode === "all";
+  const scope = allTime ? "lifetime" : "in window";
+  // A6: the 7d deltas are the last 7 *calendar* days (a missing day counts
+  // as 0) and only in the all-time view; a selected window shows its own
+  // total with an honest "in this window (N d)" label instead of a 7d claim.
+  const weekTurns = last7Calendar(d, r => r.turns);
+  const weekSess = last7Calendar(d, r => r.sessions);
+  const sub7 = (weekVal, total) => rangeScope() === "all"
+    ? "+" + weekVal + " last 7d"
+    : total + " in this window (" + windowDays() + " d)";
+  // A1-5: the median card is the client-computed median of the DECODE values
+  // in recent_tps — not the frozen all-time median_turn_s (a duration, and
+  // a different family) presented as "the" median.
+  const genRe = (d.recent_tps || []).map(x => x.gen_tps).filter(v => v != null);
+  const cards = [
+    [d.n_sessions, "sessions", sub7(weekSess, d.n_sessions)],
+    [d.n_turns, "assistant turns", sub7(weekTurns, d.n_turns)],
+    [d.n_subagents, "subagent spawns", (d.n_sessions ? Math.round(100 * d.n_subagents / d.n_sessions) : 0) + "% of sessions"],
+    // A9: a flat breakdown, not a sum — in/out/reason/cache need not (and on
+    // the lifetime path do not) add up to the headline; cache is surfaced,
+    // not hidden.
+    [fmtK(d.total_tokens), "tokens total", scope + " · in " + fmtK(d.total_in) + " · out " + fmtK(d.total_out) + " · reason " + fmtK(d.total_reason) + " · cache " + fmtK(d.total_cache_r)],
+    [d.streaks.current, "streak (days)", "longest " + d.streaks.longest],
+    [genRe.length ? medianOf(genRe).toFixed(1) : "—", "median turn (decode, recent " + genRe.length + ")", ""],
+    [d.api_errors, "API errors", allTime ? "across all turns" : "within this window", "turns whose request failed, by error type"],
+    [d.context.compactions_total, "compactions", d.context.compactions_14d + " in last 14d"],
+  ];
+  $("#kpis").innerHTML = cards.map(([v, l, s, title]) =>
+    `<div class="kpi"${title ? ` title="${esc(title)}"` : ""}><div class="v">${v} <small>${esc(s || "")}</small></div><div class="l">${l}</div></div>`).join("");
+}
+
+function renderInsights(d) {
+  $("#insights").innerHTML = (d.insights || []).map(i => `<li>${esc(i)}</li>`).join("");
+}
+
+function renderTokens(d) {
+  const labels = d.daily.map(r => r.date.slice(5));
+  mkChart("c-tokens", {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "input", data: d.daily.map(r => r.in), backgroundColor: fill(0, .25), borderColor: T.accent, fill: true, tension: .25, pointRadius: 0 },
+      { label: "output", data: d.daily.map(r => r.out), backgroundColor: fill(1, .3), borderColor: T.accent2, fill: true, tension: .25, pointRadius: 0 },
+      { label: "reasoning", data: d.daily.map(r => r.reason), backgroundColor: fill(2, .3), borderColor: T.purple, fill: true, tension: .25, pointRadius: 0 },
+      { label: "cache-read", data: d.daily.map(r => r.cache), backgroundColor: fill(3, .25), borderColor: T.warn, fill: true, tension: .25, pointRadius: 0 },
+    ]},
+    options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" },
+      tooltip: { callbacks: { label: c => c.dataset.label + ": " + fmtK(c.parsed.y) } } },
+      scales: { x: { stacked: true, ticks: { maxTicksLimit: 15 } }, y: { stacked: true, ticks: { callback: v => fmtK(v) } } } },
+  });
+  mkChart("c-daily", {
+    type: "bar",
+    data: { labels, datasets: [
+      { label: "turns", data: d.daily.map(r => r.turns), backgroundColor: fill(0, .6) },
+      { label: "sessions", data: d.daily.map(r => r.sessions), backgroundColor: fill(1, .6) },
+    ]},
+    options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } },
+      scales: { x: { stacked: true, ticks: { maxTicksLimit: 15 } }, y: { stacked: true } } },
+  });
+}
+
+function heatColor(v, max) {
+  if (!v) return "var(--panel2)";
+  const t = Math.sqrt(v / (max || 1));
+  return fill(0, +(T.heatMin + (1 - T.heatMin) * t).toFixed(2));
+}
+
+function renderHourly(d) {
+  const max = Math.max(...d.hourly.flat(), 1);
+  const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  let html = `<div style="display:grid;grid-template-columns:28px 1fr;gap:3px">`;
+  html += `<div></div><div style="display:grid;grid-template-columns:repeat(24,1fr);gap:3px">`;
+  for (let h = 0; h < 24; h++) html += `<span class="hm-hlbl">${h % 3 === 0 ? h : ""}</span>`;
+  html += `</div>`;
+  d.hourly.forEach((row, w) => {
+    html += `<div class="hm-rowlab">${days[w]}</div>`;
+    html += `<div style="display:grid;grid-template-columns:repeat(24,1fr);gap:3px">`;
+    row.forEach((v, h) => {
+      html += v ? `<div class="cell" title="${days[w]} ${h}:00 — ${v} turns" style="background:${heatColor(v, max)}"></div>`
+                : `<div class="cell"></div>`;
+    });
+    html += `</div>`;
+  });
+  html += `</div>`;
+  $("#hourly").innerHTML = html;
+}
+
+function renderCalendar(d) {
+  const cal = d.calendar || {};
+  const max = Math.max(...Object.values(cal), 1);
+  const parseDay = s => { const p = s.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+  const midnight = x => { const v = new Date(x); v.setHours(0, 0, 0, 0); return v; };
+  const mondayOf = x => { const v = midnight(x); v.setDate(v.getDate() - ((v.getDay() + 6) % 7)); return v; };
+  const today = midnight(new Date());
+  // Window follows the active range (#7): all = last 12 weeks ending this week,
+  // n-day = the trailing n days, custom = from..min(to, today); incomplete custom
+  // falls back to the all-time window (the server does the same). No data exists
+  // past today, so the window end is clamped there and later cells render dim.
+  let start, end = new Date(today);
+  if (rangeState.mode === "custom" && rangeState.from && rangeState.to) {
+    const to = parseDay(rangeState.to);
+    end = to < today ? midnight(to) : new Date(today);
+    start = parseDay(rangeState.from);
+    if (start > end) start = new Date(end);
+  } else if (rangeState.mode === "all" || rangeState.mode === "custom") {
+    start = mondayOf(today);
+    start.setDate(start.getDate() - 77); // 12 columns ending this week
+  } else {
+    const n = parseInt(rangeState.mode, 10);
+    start = new Date(today);
+    start.setDate(start.getDate() - ((n >= 1 ? n : 84) - 1));
+  }
+  const first = mondayOf(start);
+  let raw = 0;
+  for (const t = new Date(first); t <= mondayOf(end); t.setDate(t.getDate() + 7)) raw++;
+  let weeks = Math.max(1, Math.min(raw, 26)); // cap wide custom windows at 26 cols
+  if (raw > 26) first.setDate(first.getDate() + (raw - 26) * 7); // drop oldest cols
+  let html = '<div class="hm" style="grid-template-rows:repeat(7,1fr);grid-template-columns:repeat(' + weeks + ',1fr);gap:3px;max-width:' + Math.min(440, weeks * 16) + 'px">';
+  for (let w = 0; w < weeks; w++) {          // left = oldest week
+    for (let r = 0; r < 7; r++) {              // top = Monday
+      const dt = new Date(first);
+      dt.setDate(dt.getDate() + w * 7 + r);
+      if (dt > end) { html += '<div class="cell" style="opacity:.15"></div>'; continue; }
+      const key = [dt.getFullYear(), String(dt.getMonth() + 1).padStart(2, "0"), String(dt.getDate()).padStart(2, "0")].join("-");
+      const v = cal[key] || 0;
+      html += `<div class="cell" title="${key} — ${v} turns" style="${v ? "background:" + heatColor(v, max) : ""}"></div>`;
+    }
+  }
+  html += "</div>";
+  $("#calendar").innerHTML = html;
+}
+
+function renderAgents(d) {
+  mkChart("c-agents", {
+    type: "doughnut",
+    data: { labels: d.agents.map(a => a.agent), datasets: [{ data: d.agents.map(a => a.sessions), backgroundColor: PALETTE, borderWidth: 1, borderColor: T.bg }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: "right" } } },
+  });
+  // A10: models-by-tokens prefers the turn-level (message-row) attribution
+  // when present — the frozen key's all-time tokens are session-lifetime
+  // counters, which understates agents like compaction.
+  const ms = (d.attribution && d.attribution.models ? d.attribution.models : d.models).slice(0, 10).reverse();
+  mkChart("c-models", {
+    type: "bar",
+    data: { labels: ms.map(m => m.label), datasets: [{ label: "tokens", data: ms.map(m => m.tokens), backgroundColor: fill(1, .55) }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: c => fmtK(c.parsed.x) + " tokens" } } }, scales: { x: { ticks: { callback: v => fmtK(v) } } } },
+  });
+  const tps = d.models.filter(m => m.tps_samples >= 5).sort((a, b) => b.tps_median - a.tps_median).slice(0, 10).reverse();
+  mkChart("c-tps", {
+    type: "bar",
+    data: { labels: tps.map(m => m.label), datasets: [{ label: "effective tok/s", data: tps.map(m => m.tps_median), backgroundColor: fill(0, .55) }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false } } },
+  });
+  drawTable("t-models");
+}
+
+function renderTools(d) {
+  const top = d.tools.slice(0, 12).reverse();
+  mkChart("c-tools", {
+    type: "bar",
+    data: { labels: top.map(t => t.tool), datasets: [{ label: "calls", data: top.map(t => t.calls), backgroundColor: fill(2, .55) }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: c => c.parsed.x + " calls" } } } },
+  });
+  // A18: log scale — a single 5-hour `question` outlier must not flatten the
+  // other nine bars. Log can't show 0, so tools with p95 ≈ 0 are listed in
+  // the note instead of faking a bar; the axis is floored at 100 ms and kept
+  // at least one decade wide so the smallest bar never degenerates.
+  const latAll = d.tools.filter(t => t.p95_s != null).sort((a, b) => b.p95_s - a.p95_s);
+  const latNZ = latAll.filter(t => t.p95_s > 0);
+  const lat = latNZ.slice(0, 10).reverse();
+  // Two distinct truncations, two distinct facts — never one conflated count:
+  // (a) non-zero-p95 tools dropped by the top-10 cap, and (b) p95 ≈ 0 tools
+  // that a log axis cannot display at all.
+  const capped = latNZ.length - lat.length;
+  const zeroed = latAll.length - latNZ.length;
+  const latNote = [];
+  if (capped) latNote.push("showing top 10 of " + latNZ.length + " with p95 > 0");
+  if (zeroed) latNote.push("+" + zeroed + " tool" + (zeroed > 1 ? "s" : "") + " omitted (p95 ≈ 0 s)");
+  $("#lat-note").textContent = latNote.join("; ");
+  if (lat.length) {
+    const vals = lat.map(t => t.p95_s);
+    const lo = Math.min(0.1, ...vals);
+    const hi = Math.max(...vals, lo * 10);
+    mkChart("c-lat", {
+      type: "bar",
+      data: { labels: lat.map(t => t.tool), datasets: [{ label: "p95", data: lat.map(t => t.p95_s), backgroundColor: fill(3, .55) }] },
+      options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: c => fmtDur(c.parsed.x) + " — raw " + c.parsed.x + " s" } } },
+        scales: { x: { type: "logarithmic", min: lo, max: hi,
+          ticks: { callback: v => v >= 1 ? Math.round(v) + "s" : Math.round(v * 1000) + "ms" } } } },
+    });
+  }
+  drawTable("t-tools");
+}
+
+function renderContext(d) {
+  const cx = d.context;
+  mkChart("c-cx", {
+    type: "bar",
+    data: { labels: cx.histogram.bins, datasets: [{ label: "turns", data: cx.histogram.values, backgroundColor: fill(0, .5) }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { title: items => "input tokens " + items[0].label } } } },
+  });
+  mkChart("c-comp", {
+    type: "bar",
+    data: { labels: d.daily.map(r => r.date.slice(5)), datasets: [{ label: "compactions", data: d.daily.map(r => r.compactions), backgroundColor: fill(4, .6) }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 15 } } } },
+  });
+  // A13: per-session compaction counts (top_compactions) — the compact list
+  // under the compaction chart.
+  const cs = d.top_compactions || [];
+  $("#comp-sessions").innerHTML = cs.length
+    ? cs.map(c => `<div style="display:flex;gap:8px;margin-bottom:5px;align-items:center">` +
+        `<span class="badge">${c.compactions}</span>` +
+        `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.title)}">${esc(c.title)}</span></div>`).join("")
+    : `<div class="dim" style="font-size:11.5px">no compactions in this view</div>`;
+  const errs = d.api_errors_top || [];
+  $("#errors").innerHTML = errs.length
+    ? errs.map(e => `<div style="display:flex;gap:8px;margin-bottom:6px"><span class="badge err">${e.count}</span><span>${esc(e.error)}</span></div>`).join("") +
+      `<div class="dim" style="margin-top:8px">context rot: ${cx.bloat_pct}% of turns ≥64k input · compactions: ${cx.compactions_total} total (${cx.compactions_14d} / 14d vs ${cx.compactions_prev_14d} prior)</div>`
+    : "<div>no API errors — clean</div>";
+  const pr = d.projects.slice(0, 8).reverse();
+  mkChart("c-projects", {
+    type: "bar",
+    data: { labels: pr.map(p => (p.dir || "").split("/").pop() || p.dir), datasets: [{ label: "tokens", data: pr.map(p => p.tokens), backgroundColor: fill(3, .5) }] },
+    options: { indexAxis: "y", maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: c => fmtK(c.parsed.x) + " tokens" } } }, scales: { x: { ticks: { callback: v => fmtK(v) } } } },
+  });
+  drawTable("t-sessions");
+}
+
+// --- date range knob -----------------------------------------------------------
+// Module-scope so it survives the 120 s auto-refresh and manual rescans.
+// mode: "all" | "7" | "30" | "90" | "custom" (| any other positive int from the URL).
+const rangeState = { mode: "all", from: "", to: "" };
+function rangeQuery() {
+  if (rangeState.mode === "all") return "";
+  if (rangeState.mode === "custom")
+    return (rangeState.from && rangeState.to) ? `from=${rangeState.from}&to=${rangeState.to}` : "";
+  return `days=${rangeState.mode}`;
+}
+function rangeLabel() {
+  if (rangeState.mode === "all") return "all time";
+  if (rangeState.mode === "custom")
+    return (rangeState.from && rangeState.to) ? `${rangeState.from} → ${rangeState.to}` : "custom (incomplete)";
+  return `last ${rangeState.mode}d`;
+}
+// A6: effective scope — "window" only when the server actually got a range
+// (a custom range missing either date sends no query at all, so the payload
+// is all-time and the sublines must say so).
+function rangeScope() {
+  if (rangeState.mode === "all") return "all";
+  if (rangeState.mode === "custom") return (rangeState.from && rangeState.to) ? "window" : "all";
+  return "window";
+}
+function windowDays() {
+  if (rangeState.mode === "custom") {
+    if (!rangeState.from || !rangeState.to) return 0;
+    const a = new Date(rangeState.from + "T00:00:00"), b = new Date(rangeState.to + "T00:00:00");
+    return Math.max(1, Math.round((b - a) / 86400000) + 1);
+  }
+  if (rangeState.mode === "all") return 0;
+  const n = parseInt(rangeState.mode, 10);
+  return n >= 1 ? n : 0;
+}
+// A6: sum over the last 7 *calendar* days (today-6 .. today) of the daily
+// rows — a missing day counts as 0, unlike the old "last 7 rows with data"
+// which silently skipped gaps.
+function last7Calendar(d, pick) {
+  const byDate = {};
+  for (const r of (d.daily || [])) byDate[r.date] = r;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let sum = 0;
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(today); dt.setDate(dt.getDate() - i);
+    const key = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+    const r = byDate[key];
+    if (r) sum += (pick(r) || 0);
+  }
+  return sum;
+}
+// A6: zero-fill the daily series across the full active window so charts
+// show a continuous axis with empty days as 0 (the server only sends days
+// with data). Idempotent; wide windows (>366 d) keep the server's rows so a
+// giant range never blows up the chart.
+function fillDailyWindow(d) {
+  const n = windowDays();
+  if (rangeScope() !== "window" || n < 1 || n > 366) return;
+  const byDate = {};
+  for (const r of (d.daily || [])) byDate[r.date] = r;
+  const end = new Date(); end.setHours(0, 0, 0, 0);  // no data exists past today
+  let start;
+  if (rangeState.mode === "custom") {
+    start = new Date(rangeState.from + "T00:00:00");
+    const to = new Date(rangeState.to + "T00:00:00");
+    if (to < end) end = to;
+  } else {
+    start = new Date(end);
+    start.setDate(start.getDate() - (n - 1));
+  }
+  if (start > end) return;
+  const out = [];
+  for (let t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) {
+    const key = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+    out.push(byDate[key] || { date: key, turns: 0, sessions: 0, in: 0, out: 0, reason: 0, cache: 0, compactions: 0 });
+  }
+  d.daily = out;
+}
+function setRange(mode, from, to, doLoad = true) {
+  rangeState.mode = mode;
+  if (from) rangeState.from = from;
+  if (to) rangeState.to = to;
+  document.querySelectorAll("#range button").forEach(b => b.classList.toggle("on", b.dataset.range === mode));
+  $("#range").classList.toggle("custom", mode === "custom");  // A15: show the date inputs only in custom mode
+  $("#range-from").disabled = mode !== "custom";
+  $("#range-to").disabled = mode !== "custom";
+  const q = rangeQuery();
+  history.replaceState(null, "", q ? "?" + q : location.pathname);
+  if (doLoad) load(true);  // manual: always renders
+}
+function initRange() {
+  const p = new URLSearchParams(location.search);
+  const days = p.get("days"), from = p.get("from"), to = p.get("to");
+  if (from && to) setRange("custom", from, to, false);
+  else if (days && /^\d+$/.test(days) && +days >= 1) setRange(days, undefined, undefined, false);
+  $("#range-from").value = rangeState.from;
+  $("#range-to").value = rangeState.to;
+  document.querySelectorAll("#range button").forEach(b => {
+    b.onclick = () => {
+      if (b.dataset.range === "custom") {
+        const n = new Date();
+        const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        if (!rangeState.from) rangeState.from = iso(new Date(n - 6 * 86400000));
+        if (!rangeState.to) rangeState.to = iso(n);
+        $("#range-from").value = rangeState.from;
+        $("#range-to").value = rangeState.to;
+      }
+      setRange(b.dataset.range);
+    };
+  });
+  $("#range-from").onchange = e => { if (e.target.value) setRange("custom", e.target.value, rangeState.to ? undefined : e.target.value, !!rangeQuery()); };
+  $("#range-to").onchange = e => { if (e.target.value) setRange("custom", rangeState.from ? undefined : e.target.value, e.target.value, !!rangeQuery()); };
+}
+
+function renderHud(d) {
+  // A11: schema-drift canary — subtle chip near the HUD when the scan source
+  // looks stale (shadow table alive / sessions advancing while turns stalled)
+  const cc = d.data_canary;
+  const chip = $("#canary-chip");
+  if (cc && !cc.ok) {
+    chip.hidden = false;
+    chip.textContent = "⚠ " + (cc.flags || []).join(" · ");
+    chip.title = (cc.flags || []).join("\n") +
+      (cc.session_message_rows != null ? "\nshadow table rows: " + cc.session_message_rows : "");
+  } else {
+    chip.hidden = true;
+    chip.textContent = "";
+    chip.title = "";
+  }
+  const r = (d.recent_tps || []).slice(-30);
+  const last = r[r.length - 1];
+  if (last) {
+    // decode tps (streaming span only) when known, fall back to the old
+    // wall-clock tps so the number is never empty — labeled "effective"
+    // (A1) so the fallback family is never mistaken for decode
+    const big = last.gen_tps != null ? last.gen_tps : last.tps;
+    $("#hud-now").innerHTML = big.toFixed(1) + " <small>" + (last.gen_tps != null ? "tok/s decode" : "tok/s effective") + "</small>";
+    let sub = esc(last.end) + " · " + fmtK(last.out) + " out";
+    // A8: a wait over 1h is pathological (excluded from the avg) — mark it so
+    // the raw value is not mistaken for a normal stream wait. A17: human
+    // durations (fmtDurMS) with the raw seconds in a tooltip.
+    if (last.ttft != null) sub += ` · wait <span title="${last.ttft} s">${fmtDurMS(last.ttft)}</span>` + (last.ttft > 3600 ? " ⚠" : "");
+    if (last.gen_dur != null) sub += ` · decode <span title="${last.gen_dur} s">${fmtDurMS(last.gen_dur)}</span>`;
+    $("#hud-model").innerHTML = sub;
+    $("#hud-when").textContent = "completed " + fmtDur((Date.now() - last.ts) / 1000) + " ago";
+  } else {
+    $("#hud-now").innerHTML = "— <small>tok/s</small>";
+    $("#hud-model").textContent = "";
+    $("#hud-when").textContent = "no completed turns with output";
+  }
+  // A7: the FULL active in-flight list (newest first). Newest turn is the
+  // headline; the rest render as a compact, model-truncated tail with a
+  // full-list tooltip. "as of HH:MM" is the raw scan timestamp (staleness
+  // cue); the "N in flight" chip explains the 5-min activity window.
+  const inflight = d.recent_in_progress || [];
+  let act = "";
+  if (inflight.length) {
+    const ip = inflight[0];
+    // The headline above already shows the last completed turn's endpoint —
+    // when the active turn is the same endpoint, don't repeat it here.
+    const sameEnd = !!(last && last.end === ip.end);
+    // live elapsed from the server-provided anchor (gen start when
+    // generating, turn start when queued) — advances on every render,
+    // unlike the LRU-cached phase_elapsed_s
+    const anchor = ip.phase_anchor_ms != null ? ip.phase_anchor_ms : ip.started;
+    act = "in progress: " + (sameEnd ? "" : esc(ip.end) + " · ") +
+      (ip.phase === "generating" ? "generating " : "queued ") +
+      fmtDur(Math.max(0, (Date.now() - anchor) / 1000));
+    if (inflight.length > 1) {
+      const rest = inflight.slice(1).map(x => {
+        const n = x.model || "?";
+        return n.length > 14 ? n.slice(0, 13) + "…" : n;
+      });
+      const list = esc(inflight.map(x => x.end).join("\n"));
+      act += " · <span class='dim' title='" + list + "'>+" + (inflight.length - 1) +
+        " (" + esc(rest.join(", ")) + ")</span>" +
+        " · <span title='" + inflight.length + " concurrent turns in the last 5 minutes'>" +
+        inflight.length + " in flight</span>";
+    }
+    if (d.raw_scan_ts) {
+      const asof = new Date(d.raw_scan_ts * 1000);
+      const hh = String(asof.getHours()).padStart(2, "0");
+      const mm = String(asof.getMinutes()).padStart(2, "0");
+      act += " · <span class='dim' title='last scan " + asof.toLocaleString() + "'>as of " + hh + ":" + mm + "</span>";
+    }
+  }
+  $("#hud-active").innerHTML = act;
+  // decode-based stats with fallback to the legacy wall-clock ones; the
+  // chip label says "effective" (not bare) when the fallback is in effect —
+  // one metric family per surface (A1)
+  const avg = d.recent_gen_tps_avg10 != null ? d.recent_gen_tps_avg10 : d.recent_tps_avg10;
+  const med = d.median_gen_tps != null ? d.median_gen_tps : d.median_tps;
+  $("#hud-avg-label").textContent = d.recent_gen_tps_avg10 != null ? "avg decode (10)" : "avg effective (10)";
+  $("#hud-med-label").textContent = d.median_gen_tps != null ? "median decode" : "median effective";
+  $("#hud-avg").textContent = avg != null ? avg.toFixed(1) : "—";
+  $("#hud-med").textContent = med != null ? med.toFixed(1) : "—";
+  const de = $("#hud-delta");
+  if (avg != null && med) {
+    const pct = 100 * (avg - med) / med;
+    de.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(0) + "%";
+    de.className = pct >= 0 ? "up" : "down";
+  } else { de.textContent = "—"; de.className = ""; }
+  $("#hud-wait").textContent = d.recent_ttft_avg10 != null ? fmtDurMS(d.recent_ttft_avg10) : "—";
+  const wrap = $("#hud-chart");
+  wrap.innerHTML = "<canvas id='c-hud'></canvas>";
+  // A1: plot DECODE points only. Turns without streaming data are absent,
+  // never backfilled with wall-clock values — mixing the two metric
+  // families in one series is what made the old chart unreadable.
+  const rd = r.filter(x => x.gen_tps != null);
+  const dropped = r.length - rd.length;
+  $("#hud-chart-note").textContent = dropped > 0
+    ? dropped + " of " + r.length + " recent turns had no streaming data" : "";
+  if (rd.length >= 2) {
+    const hh = x => String(new Date(x).getHours()).padStart(2, "0") + ":" + String(new Date(x).getMinutes()).padStart(2, "0");
+    const medD = medianOf(rd.map(x => x.gen_tps));
+    const ds = [
+      { label: "decode tok/s", data: rd.map(x => x.gen_tps),
+        borderColor: T.accent,
+        backgroundColor: fill(0, .15), fill: true, tension: .25,
+        pointRadius: 2, pointHoverRadius: 4, borderWidth: 1.5 },
+    ];
+    ds.push({ label: "median (decode, " + rd.length + " turns)", data: rd.map(() => medD),
+      borderColor: "rgba(" + hexToRgb(T.dim).join(",") + ",.8)", borderDash: [5, 4], pointRadius: 0, borderWidth: 1, fill: false });
+    mkChart("c-hud", {
+      type: "line",
+      data: { labels: rd.map(x => hh(x.ts)), datasets: ds },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            filter: i => i.datasetIndex === 0,
+            callbacks: {
+              title: items => new Date(rd[items[0].dataIndex].ts).toLocaleString(),
+              label: c => c.parsed.y.toFixed(1) + " decode tok/s",
+            },
+          },
+        },
+        scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } }, y: { beginAtZero: true } },
+      },
+    });
+  } else if (r.length < 2) {
+    const el = document.createElement("div");
+    el.className = "dim";
+    el.style.cssText = "display:flex;align-items:center;justify-content:center;height:100%";
+    el.textContent = "need ≥2 completed turns to plot a trend";
+    wrap.appendChild(el);
+  } else {
+    const el = document.createElement("div");
+    el.className = "dim";
+    el.style.cssText = "display:flex;align-items:center;justify-content:center;height:100%";
+    el.textContent = rd.length > 0
+      ? "only " + rd.length + " of " + r.length + " recent turns had streaming data — need ≥2 to plot a trend"
+      : "no recent turns had streaming data — nothing to plot";
+    wrap.appendChild(el);
+  }
+}
+
+function renderTimeBudget(d) {
+  const tb = d.time_budget;
+  const scopeEl = $("#tb-scope");
+  const row = $("#tb-row");
+  if (!tb) { scopeEl.textContent = ""; row.innerHTML = ""; return; }
+  scopeEl.textContent = rangeScope() === "all"
+    ? "last 7 days — where completed-turn wall time went"
+    : `in this window (${tb.days} d) — where completed-turn wall time went`;
+  if (!tb.total_s || tb.total_s <= 0) {
+    row.innerHTML = `<div class="dim">no completed turns in this period</div>`;
+    return;
+  }
+  const parts = [
+    ["model streaming", tb.model_s, PALETTE[0]],
+    ["in-process tool", tb.tool_s, PALETTE[1]],
+    ["subagent (task)", tb.subagent_s, PALETTE[2]],
+    ["wait / other", tb.other_s, PALETTE[3]],
+  ];
+  let bar = '<div class="tb-bar">';
+  const legend = [];
+  for (const [label, v, color] of parts) {
+    const pct = 100 * (v || 0) / tb.total_s;
+    if (v > 0) bar += `<div style="width:${pct}%;background:${color}" title="${label}: ${fmtDur(v)} (${pct.toFixed(1)}%)"></div>`;
+    legend.push(`<span><i style="background:${color}"></i>${label} <b>${fmtDur(v)}</b> <span class="dim">(${pct.toFixed(1)}%)</span></span>`);
+  }
+  bar += "</div>";
+  row.innerHTML = bar + `<div class="tb-legend">${legend.join("")}</div>` +
+    `<div class="dim" style="font-size:11.5px;margin-top:6px">total ${fmtDur(tb.total_s)} of completed turns</div>`;
+}
+
+function renderAll(d) {
+  charts.forEach(c => c.destroy()); charts.clear();
+  fillDailyWindow(d);  // A6: zero-fill the active window before charts/KPIs
+  renderHud(d);
+  // A6: no-data honesty — a window with no turns gets a banner instead of a
+  // wall of empty charts.
+  const eb = $("#empty-banner");
+  if (rangeScope() === "window" && (d.n_turns || 0) === 0) {
+    eb.hidden = false;
+    eb.textContent = "no data in this window — " + rangeLabel();
+  } else {
+    eb.hidden = true;
+    eb.textContent = "";
+  }
+  renderKpis(d);
+  renderInsights(d);
+  renderTokens(d);
+  renderHourly(d);
+  renderCalendar(d);
+  renderAgents(d);
+  renderTools(d);
+  renderContext(d);
+  renderTimeBudget(d);
+}
+// Render gate (#13): `manual` = user-triggered (first load, range change,
+// rescan button) — always renders. Auto polls (live 30 s, background 120 s)
+// come back with the server's raw_scan_ts; one matching the last-seen stamp
+// means no rescan happened, so the whole re-render is skipped (no DOM churn).
+async function load(manual = false) {
+  try {
+    const q = rangeQuery();
+    if (manual) $("#meta").textContent = "scanning…";  // visible even on the slow uncached scan
+    const r = await fetch("/api/all" + (q ? "?" + q : ""));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const skip = !manual && d.raw_scan_ts === lastRawTs;
+    if (typeof d.raw_scan_ts === "number") lastRawTs = d.raw_scan_ts;
+    clearLiveError();  // a 200 (even a skipped one) silently recovers
+    if (!skip) {
+      lastData = d;
+      renderAll(d);
+      const h = await (await fetch("/api/health")).json();
+      const toolCalls = d.tools.reduce((a, t) => a + (t.calls || 0), 0);
+      lastMeta = `${rangeLabel()} · ${d.n_sessions} sessions / ${d.n_turns} turns / ${toolCalls} tool calls · scan ${h.scan_ms}ms · cache ${Math.round(h.cache_age_s)}s old`;
+      $("#meta").textContent = lastMeta;
+      $("#meta").title = lastMeta;  // A15: full status line behind the ellipsis
+      $("#errbox").style.display = "none";
+    }
+  } catch (e) {
+    if (liveOn) {
+      // keep the last rendered data; the dot turns red; the timer keeps running
+      setLiveError();
+      if (lastMeta) { $("#meta").textContent = lastMeta + " · live retrying"; $("#meta").title = lastMeta; }
+    } else {
+      $("#errbox").style.display = "block";
+      $("#errbox").textContent = "failed to load data: " + e.message;
+      $("#meta").textContent = "error";
+    }
+  }
+}
+
+// --- live mode (#13): optional 30 s auto-refresh ----------------------------
+// State persists under `deck-live` (same pattern as the theme). When restored
+// or toggled on: fetch once immediately, then poll every 30 s. When off the
+// live interval is cleared (the 120 s background poll is a separate feature).
+// Poll failures turn the dot red with the last rendered data kept; the next
+// 200 clears it silently.
+const LIVE_KEY = "deck-live";
+const LIVE_MS = 30000;
+let liveOn = false;
+ let liveTimer = null;
+ let liveError = false;
+ let lastRawTs = null;  // last raw_scan_ts seen in a /api/all response
+ let lastMeta = "";     // last successfully rendered meta line (restore on live retry errors)
+const liveDot = $("#live-dot");
+
+function paintLive() {
+  $("#live").setAttribute("aria-pressed", String(liveOn));
+  liveDot.classList.toggle("on", liveOn && !liveError);
+  liveDot.classList.toggle("err", liveError);
+  liveDot.title = liveError ? "connection error — retrying"
+                  : liveOn ? "live: auto-refresh every 30 s"
+                  : "live: auto-refresh off";
+  $("#live-status").textContent = liveError ? "connection error, retrying"
+                            : liveOn ? "live auto-refresh on"
+                            : "live auto-refresh off";
+}
+function setLiveError() {
+  if (liveError) return;
+  liveError = true;
+  paintLive();
+}
+function clearLiveError() {
+  if (!liveError) return;
+  liveError = false;
+  paintLive();
+}
+function startLive() {
+  if (liveTimer) clearInterval(liveTimer);
+  liveOn = true;
+  clearLiveError();
+  paintLive();
+  localStorage.setItem(LIVE_KEY, "1");
+  load(true);  // immediate fetch on enable
+  liveTimer = setInterval(() => load(false), LIVE_MS);
+}
+function stopLive() {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+  liveOn = false;
+  clearLiveError();
+  paintLive();
+  localStorage.setItem(LIVE_KEY, "0");
+}
+$("#live").addEventListener("click", () => (liveOn ? stopLive() : startLive()));
+function initLive() {
+  // restore before the first render (same pattern as initTheme)
+  liveOn = localStorage.getItem(LIVE_KEY) === "1";
+  if (liveOn) liveTimer = setInterval(() => load(false), LIVE_MS);
+  paintLive();
+}
+
+const THEME_KEY = "opencode-deck-theme";
+const THEME_IDS = ["dark", "light", "nord", "dracula", "everforest", "everforest-light"];
+function systemTheme() { return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; }
+function applyTheme(id) {
+  document.documentElement.dataset.theme = id;
+  theme();
+  if (lastData) renderAll(lastData);
+}
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  const current = THEME_IDS.includes(saved) ? saved : systemTheme();
+  $("#theme").value = current;
+  applyTheme(current);
+}
+$("#theme").addEventListener("change", e => {
+  localStorage.setItem(THEME_KEY, e.target.value);
+  applyTheme(e.target.value);
+});
+
+$("#refresh").onclick = async () => {
+  $("#refresh").disabled = true;
+  try {
+    const r = await fetch("/api/refresh", { method: "POST" });
+    await r.json();
+    await load(true);  // manual: always renders
+  } finally { $("#refresh").disabled = false; }
+};
+
+initTheme();
+initRange();
+initLive();  // restores `deck-live` and starts the 30 s poll before first render
+load(true);
+setInterval(() => load(false), 120000);  // background poll; gated on raw_scan_ts like the live poll
+</script>
+</body>
+</html>
